@@ -1,0 +1,784 @@
+/* ─── Session Detail Modal ───────────────────────────────────────────────────
+   Centered overlay that replaces the old side-drawer.
+   Uses a two-mode layout (view / edit) in a single panel.
+   The session type colour (--session-color) tints the header and the icons, nothing else.
+   ─────────────────────────────────────────────────────────────────────────── */
+
+.sdm-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(10, 13, 20, 0.6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 50;
+  padding: 20px;
+  backdrop-filter: blur(3px);
+  animation: sdmFadeIn 0.15s ease;
+}
+@keyframes sdmFadeIn {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+.sdm-panel {
+  background: var(--surface);
+  border-radius: 16px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5), 0 0 0 1px var(--border);
+  width: min(560px, 100%);
+  max-height: calc(100vh - 40px);
+  max-height: calc(100dvh - 40px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  animation: sdmPopIn 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.sdm-panel:focus { outline: none; }
+@keyframes sdmPopIn {
+  from { opacity: 0; transform: scale(0.97) translateY(6px); }
+  to   { opacity: 1; transform: scale(1)    translateY(0);   }
+}
+
+/* ── Header ────────────────────────────────────────────── */
+.sdm-header {
+  position: relative;
+  padding: 20px 20px 16px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--session-color, var(--accent)) 13%, var(--surface-2)) 0%, var(--surface-2) 70%);
+}
+/* a thin accent in the session's colour along the top edge */
+.sdm-header::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  background: linear-gradient(90deg, var(--session-color, var(--accent)), color-mix(in srgb, var(--session-color, var(--accent)) 8%, transparent));
+}
+
+.sdm-header-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.sdm-title-block { flex: 1; min-width: 0; }
+
+.sdm-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sdm-course-code {
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  color: var(--text);
+  line-height: 1.15;
+}
+
+.sdm-type-badge {
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  display: inline-flex;
+  align-items: center;
+}
+
+.sdm-close-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.12s, color 0.12s, border-color 0.12s, transform 0.1s;
+}
+.sdm-close-btn:hover { background: var(--border); color: var(--text); border-color: var(--border-strong); }
+.sdm-close-btn:active { transform: scale(0.94); }
+.sdm-close-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* a long title wraps onto two lines at most; the full text is in the tooltip */
+.sdm-course-name {
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--text-muted);
+  margin: 6px 0 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.sdm-mode-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--session-color, var(--accent));
+}
+
+/* ── Body ──────────────────────────────────────────────── */
+.sdm-body {
+  flex: 1;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+/* ── Shared section styling ───────────────────────────── */
+.sdm-view,
+.sdm-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 6px 0 0;
+}
+
+.sdm-section {
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sdm-section:last-child { border-bottom: none; }
+
+.sdm-section-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-faint);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* View mode: the sections sit on the panel with air between them instead of ruled boxes. */
+.sdm-view { padding: 18px 0 0; gap: 20px; }
+.sdm-view .sdm-section { padding: 0 20px; border-bottom: none; gap: 10px; }
+.sdm-view > .sdm-issue { margin: 0 20px; }
+
+/* Edit mode: the same rhythm as view mode. */
+.sdm-edit { padding: 18px 0 0; gap: 20px; }
+.sdm-edit .sdm-section { padding: 0 20px; border-bottom: none; gap: 10px; }
+.sdm-edit > .sdm-issues { padding: 0 20px; }
+
+/* ── Info rows (still used by the edit pane) ───────────── */
+.sdm-info-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sdm-info-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.sdm-icon-muted { color: var(--text-faint); flex-shrink: 0; }
+
+.sdm-muted {
+  font-size: 12px;
+  color: var(--text-faint);
+}
+
+.sdm-note { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--text-muted); }
+.sdm-note strong { color: var(--text); font-weight: 600; }
+
+/* ── When & where: two compact tiles ───────────────────── */
+.sdm-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 8px;
+}
+.sdm-fact {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+.sdm-fact-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border-radius: 9px;
+  color: var(--session-color, var(--accent));
+  background: color-mix(in srgb, var(--session-color, var(--accent)) 14%, var(--surface));
+}
+.sdm-fact-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.sdm-fact-text strong { font-size: 14px; font-weight: 700; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sdm-fact-text small { font-size: 12px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ── Groups: consistent chips that wrap, shorten long names and scroll when there are very many ── */
+.sdm-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 16px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 10px;
+  letter-spacing: 0;
+}
+.sdm-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 150px;
+  overflow-y: auto;
+  padding: 1px 2px 1px 0;
+}
+.sdm-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  min-width: 0;
+  height: 28px;
+  padding: 0 10px 0 4px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--text);
+}
+.sdm-chip-lead {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 700;
+}
+.sdm-chip-rest { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); }
+.sdm-chip-note { flex-shrink: 0; color: var(--text-faint); font-size: 10.5px; }
+
+/* ── Tags (used by the edit pane) ──────────────────────── */
+.sdm-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.sdm-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 11px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--text);
+  font-weight: 500;
+}
+
+.sdm-tag-note {
+  color: var(--text-faint);
+  font-size: 10px;
+}
+
+/* ── Badges ────────────────────────────────────────────── */
+.sdm-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 10px;
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.sdm-badge-online  { background: var(--accent-soft); color: var(--accent); }
+.sdm-badge-warn    { background: var(--warn-soft);   color: var(--warn); }
+.sdm-badge-conflict { background: var(--bad-soft);   color: var(--bad); }
+
+/* ── Staff: avatar, name, role ─────────────────────────── */
+.sdm-staff-list { display: flex; flex-direction: column; gap: 6px; }
+.sdm-staff-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 8px 12px 8px 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.sdm-avatar {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.sdm-staff-name { flex: 1; min-width: 0; font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sdm-role {
+  flex-shrink: 0;
+  height: 22px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+.sdm-staff-pending { background: color-mix(in srgb, var(--warn-soft) 55%, var(--surface-2)); }
+.sdm-staff-pending .sdm-avatar { background: var(--warn-soft); color: var(--warn); }
+.sdm-staff-pending .sdm-staff-name { color: var(--text-muted); font-weight: 500; }
+
+/* ── Issues ────────────────────────────────────────────── */
+.sdm-issues { display: flex; flex-direction: column; gap: 5px; }
+
+.sdm-issue {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.sdm-issue svg { flex-shrink: 0; margin-top: 1px; }
+.sdm-issue.conflict { background: var(--bad-soft);  color: var(--bad); }
+.sdm-issue.warning  { background: var(--warn-soft); color: var(--warn); }
+.sdm-issue.ok       { background: var(--ok-soft);   color: var(--ok); }
+
+/* ── Actions (view mode) ───────────────────────────────── */
+/* The main action takes the full width; the others share the next row and wrap when there is no room. */
+.sdm-actions {
+  padding: 16px 20px 20px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.sdm-actions .sdm-btn { flex: 1 1 170px; justify-content: center; }
+.sdm-actions .sdm-btn-primary { flex-basis: 100%; }
+
+/* Remove confirmation: a compact inline panel with a plain explanation and two clearly different choices. */
+.sdm-confirm {
+  flex: 1 1 100%;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 12px;
+  align-items: start;
+  padding: 14px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--bad) 7%, var(--surface-2));
+  border: 1px solid color-mix(in srgb, var(--bad) 28%, var(--border));
+  animation: sdmFadeIn 0.15s ease;
+}
+.sdm-confirm-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: var(--bad-soft);
+  color: var(--bad);
+}
+.sdm-confirm-text { min-width: 0; }
+.sdm-confirm-text strong { display: block; font-size: 14px; font-weight: 700; color: var(--text); line-height: 1.3; }
+.sdm-confirm-text p { margin: 4px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--text-muted); overflow-wrap: anywhere; }
+.sdm-confirm-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.sdm-actions .sdm-confirm-actions .sdm-btn { flex: 0 1 auto; height: 36px; }
+
+.sdm-confirm-row {
+  flex: 1 1 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--bad-soft);
+  border: 1px solid color-mix(in srgb, var(--bad) 30%, transparent);
+  border-radius: 10px;
+}
+.sdm-confirm-row .sdm-muted { flex: 1; color: var(--bad); }
+
+/* ── Group search + selectable group cards ─────────────── */
+.sdm-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 8px 0 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text-faint);
+  transition: border-color 0.12s, box-shadow 0.12s;
+}
+.sdm-search:hover { border-color: var(--text-faint); }
+.sdm-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 26%, transparent); }
+.sdm-search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  background: none;
+  border: none;
+  outline: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+.sdm-search input::placeholder { color: var(--text-faint); }
+.sdm-search-clear {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: var(--text-faint);
+  cursor: pointer;
+}
+.sdm-search-clear:hover { background: var(--border); color: var(--text); }
+.sdm-search-clear:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* Cards in a responsive grid that scrolls inside itself, so a long list never stretches the dialog. */
+.sdm-picks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 6px;
+  max-height: 288px;
+  overflow-y: auto;
+  padding: 2px 4px 2px 0;
+}
+.sdm-picks > .sdm-note { grid-column: 1 / -1; padding: 6px 2px; }
+.sdm-pick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s;
+}
+.sdm-pick:hover { border-color: var(--border-strong); background: color-mix(in srgb, var(--surface-2) 90%, var(--text)); }
+.sdm-pick:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* Selected: a restrained accent border and tint plus a filled check, never a loud fill. */
+.sdm-pick.on { border-color: color-mix(in srgb, var(--accent) 62%, transparent); background: color-mix(in srgb, var(--accent) 9%, var(--surface-2)); }
+.sdm-pick.on:hover { background: color-mix(in srgb, var(--accent) 13%, var(--surface-2)); }
+.sdm-pick-check {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 50%;
+  color: var(--accent-text);
+  transition: background 0.12s, border-color 0.12s;
+}
+.sdm-pick.on .sdm-pick-check { background: var(--accent); border-color: var(--accent); }
+.sdm-pick-name { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.sdm-pick-lead { flex-shrink: 0; font-weight: 700; white-space: nowrap; }
+.sdm-pick-rest { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text-muted); }
+
+/* ── Room picker (edit mode) ───────────────────────────── */
+.sdm-room-group { display: flex; flex-direction: column; gap: 6px; }
+
+.sdm-room-group-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-faint);
+}
+
+.sdm-room-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sdm-room-btn {
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  transition: border-color 0.12s, background 0.12s, color 0.12s;
+}
+.sdm-room-btn:hover { border-color: var(--border-strong); background: color-mix(in srgb, var(--surface-2) 90%, var(--text)); }
+.sdm-room-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sdm-room-btn.selected { background: color-mix(in srgb, var(--accent) 10%, var(--surface-2)); border-color: color-mix(in srgb, var(--accent) 62%, transparent); color: var(--accent); }
+.sdm-room-btn small { font-size: 9.5px; font-weight: 500; color: var(--text-faint); }
+.sdm-room-btn.selected small { color: color-mix(in srgb, var(--accent) 70%, var(--text-faint)); }
+
+/* ── Staff toggles (edit mode): the same card language as the group cards ── */
+.sdm-staff-toggles {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sdm-staff-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.12s, background 0.12s;
+}
+.sdm-staff-toggle:hover:not(:disabled) { border-color: var(--border-strong); background: color-mix(in srgb, var(--surface-2) 90%, var(--text)); }
+.sdm-staff-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sdm-staff-toggle.on {
+  border-color: color-mix(in srgb, var(--accent) 62%, transparent);
+  background: color-mix(in srgb, var(--accent) 9%, var(--surface-2));
+}
+.sdm-staff-toggle.blocked {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.sdm-staff-toggle-name { flex: 1; min-width: 0; font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sdm-staff-toggle-role { font-size: 11px; color: var(--text-faint); }
+.sdm-staff-toggle-check { color: var(--accent); margin-left: 2px; }
+
+/* ── Add staff panel ───────────────────────────────────── */
+.sdm-add-staff-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--accent);
+  background: none;
+  border: 1px dashed color-mix(in srgb, var(--accent) 60%, transparent);
+  border-radius: 10px;
+  padding: 7px 12px;
+  cursor: pointer;
+  transition: background 0.12s;
+  width: fit-content;
+  max-width: 100%;
+}
+.sdm-add-staff-btn:hover { background: var(--accent-soft); }
+.sdm-add-staff-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.sdm-add-staff-panel {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sdm-add-staff-search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 10px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  color: var(--text-faint);
+}
+.sdm-add-staff-search:focus-within { border-color: var(--accent); }
+.sdm-add-staff-input {
+  flex: 1;
+  background: none;
+  border: none;
+  outline: none;
+  font-size: 13px;
+  color: var(--text);
+}
+.sdm-add-staff-input::placeholder { color: var(--text-faint); }
+
+.sdm-add-staff-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.sdm-add-staff-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.1s;
+}
+.sdm-add-staff-item:hover { background: var(--surface); }
+.sdm-add-staff-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sdm-add-staff-item.selected {
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  border-color: color-mix(in srgb, var(--accent) 62%, transparent);
+}
+
+.sdm-add-staff-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+/* ── Edit footer: stays in view while the list scrolls ─── */
+.sdm-edit-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 20px 16px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-2);
+  flex-shrink: 0;
+}
+
+/* ── Buttons ───────────────────────────────────────────── */
+.sdm-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 38px;
+  padding: 0 16px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s, color 0.12s, box-shadow 0.12s;
+  white-space: nowrap;
+}
+.sdm-btn svg { flex-shrink: 0; }
+.sdm-btn:hover:not(:disabled) { background: var(--border); border-color: var(--text-faint); }
+.sdm-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sdm-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.sdm-btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+.sdm-btn-primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 86%, white);
+  border-color: color-mix(in srgb, var(--accent) 86%, white);
+}
+
+/* Remove is quiet until it is pointed at: red text on the neutral surface, never as loud as the primary action. */
+.sdm-btn-danger {
+  background: transparent;
+  color: var(--bad);
+  border-color: color-mix(in srgb, var(--bad) 32%, transparent);
+}
+.sdm-btn-danger:hover:not(:disabled) {
+  background: var(--bad-soft);
+  border-color: var(--bad);
+}
+.sdm-btn-danger:focus-visible { outline-color: var(--bad); }
+
+/* The destructive choice in the confirmation: tinted red with a red border, so it is clear without shouting. */
+.sdm-btn-remove {
+  background: color-mix(in srgb, var(--bad) 14%, transparent);
+  border-color: color-mix(in srgb, var(--bad) 55%, transparent);
+  color: var(--bad);
+}
+.sdm-btn-remove:hover:not(:disabled) { background: color-mix(in srgb, var(--bad) 24%, transparent); border-color: var(--bad); }
+.sdm-btn-remove:focus-visible { outline-color: var(--bad); }
+.sdm-spin { animation: sdmSpin 0.8s linear infinite; }
+@keyframes sdmSpin { to { transform: rotate(360deg); } }
+
+.sdm-btn-sm { height: 30px; padding: 0 12px; font-size: 12px; border-radius: 8px; }
+
+/* ── Small screens ─────────────────────────────────────── */
+@media (max-width: 520px) {
+  .sdm-overlay { padding: 10px; }
+  .sdm-header { padding: 16px 16px 14px; }
+  .sdm-course-code { font-size: 20px; }
+  .sdm-view .sdm-section { padding: 0 16px; }
+  .sdm-view > .sdm-issue { margin: 0 16px; }
+  .sdm-actions { padding: 14px 16px 16px; }
+  .sdm-actions .sdm-btn { flex-basis: 100%; }
+  .sdm-facts { grid-template-columns: 1fr; }
+  .sdm-edit .sdm-section { padding: 0 16px; }
+  .sdm-edit > .sdm-issues { padding: 0 16px; }
+  .sdm-edit-footer { padding: 12px 16px 14px; }
+  .sdm-picks { grid-template-columns: 1fr; max-height: 260px; }
+  .sdm-confirm { grid-template-columns: 1fr; row-gap: 10px; }
+  .sdm-actions .sdm-confirm-actions .sdm-btn { flex: 1 1 100%; }
+}

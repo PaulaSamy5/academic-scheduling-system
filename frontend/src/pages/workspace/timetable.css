@@ -1,0 +1,1137 @@
+/* ─── Timetable Page Redesign ──────────────────────────────────────────────── */
+
+/* Layout shell */
+/* A flex column, not a fixed 3-row grid: notices and banners can come and go above the body without moving it. */
+.tt-page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--bg);
+  overflow: hidden;
+}
+
+/* ── Header ──────────────────────────────────────────────────────────────────
+   Two rows. Row 1: where you are (title + term) and how you look at it (view switch).
+   Row 2: what is shown (Level / Program / Group + Add group) on the left, the occasional actions on the right.
+   Everything wraps rather than overlaps, and the labels give way to icons on small screens. */
+.tt-topbar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 20px 10px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.tt-topbar-row {
+  display: flex;
+  align-items: center;
+  gap: 10px 16px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.tt-topbar-sub { padding-top: 10px; border-top: 1px solid var(--border); }
+
+.tt-title { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.tt-title-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  flex-shrink: 0;
+}
+.tt-title-text { margin: 0; font-size: 17px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.2; color: var(--text); }
+.tt-term-pill {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.tt-topbar-selectors {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+/* A labelled select: the label is a small tab on the left of one bordered control. */
+.tt-field {
+  display: inline-flex;
+  align-items: stretch;
+  height: 34px;
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  background: var(--surface);
+  overflow: hidden;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.tt-field:hover { border-color: var(--accent); }
+.tt-field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent); }
+.tt-field label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 9px 0 10px;
+  border-right: 1px solid var(--border);
+  background: var(--surface-2);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+.tt-field label svg { color: var(--text-faint); }
+.tt-select {
+  height: 100%;
+  min-width: 112px;
+  padding: 0 28px 0 11px;
+  border: none;
+  background-color: transparent;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238a93a2' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 9px center;
+  outline: none;
+}
+
+/* The open list is drawn by the browser from the option's own colours; a transparent select leaves it white, so the
+   text (light in the dark theme) vanished. Give the list the same surface and text colours as the page. */
+.tt-select { background-color: var(--surface); color-scheme: inherit; }
+.tt-select option { background-color: var(--surface); color: var(--text); }
+.tt-select option:checked { background-color: var(--accent-soft); color: var(--text); }
+.tt-select option:disabled { color: var(--text-faint); }
+
+.tt-topbar-spacer { flex: 1; }
+
+/* Add group: a tinted button that fills in on hover, so it reads as an action beside the selectors. */
+.tt-addgroup-wrap { position: relative; display: inline-flex; }
+.tt-addgroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 13px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: 9px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+.tt-addgroup:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.tt-addgroup:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tt-addgroup:disabled { opacity: 0.6; cursor: default; }
+.tt-spin { animation: ttSpin 0.8s linear infinite; }
+@keyframes ttSpin { to { transform: rotate(360deg); } }
+
+/* Secondary actions: quiet outlined buttons; Clear turns red only when you point at it. */
+.tt-topbar-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.tt-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+.tt-action:hover:not(:disabled) { color: var(--text); background: var(--surface-2); border-color: var(--border-strong); }
+.tt-action-danger:hover:not(:disabled) { color: var(--bad); background: var(--bad-soft); border-color: color-mix(in srgb, var(--bad) 45%, transparent); }
+.tt-action:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tt-action:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* The inline form Add group opens only when it has to ask something. */
+.tt-pop {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 320px;
+  max-width: calc(100vw - 32px);
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  box-shadow: var(--shadow-lg);
+  animation: ttPreviewIn 0.12s ease-out;
+}
+.tt-pop-context { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--text-faint); }
+.tt-pop-why { margin: 0; display: flex; gap: 7px; align-items: flex-start; font-size: 12.5px; line-height: 1.45; color: var(--text-muted); }
+.tt-pop-why svg { flex-shrink: 0; margin-top: 2px; color: var(--accent); }
+.tt-pop-field { display: flex; flex-direction: column; gap: 4px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-faint); }
+.tt-pop-input {
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.tt-pop-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent); }
+.tt-pop-error { margin: 0; font-size: 12.5px; line-height: 1.4; color: var(--bad); }
+.tt-pop-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* Success / failure feedback that doesn't move the layout. */
+.tt-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 22px;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  max-width: min(560px, calc(100vw - 32px));
+  padding: 10px 10px 10px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  box-shadow: var(--shadow-lg);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+  transform: translateX(-50%);
+  animation: ttToastIn 0.18s ease-out;
+}
+.tt-toast > svg { flex-shrink: 0; }
+.tt-toast-ok { border-left: 3px solid var(--ok); }
+.tt-toast-ok > svg { color: var(--ok); }
+.tt-toast-bad { border-left: 3px solid var(--bad); }
+.tt-toast-bad > svg { color: var(--bad); }
+.tt-toast-x { display: grid; place-items: center; padding: 3px; border: none; border-radius: 6px; background: none; color: var(--text-faint); cursor: pointer; }
+.tt-toast-x:hover { color: var(--text); background: var(--surface-2); }
+@keyframes ttToastIn { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+
+/* Session status bar */
+.tt-statusbar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 5px 20px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+.tt-statusbar-stat {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.tt-statusbar-stat strong { color: var(--text); font-variant-numeric: tabular-nums; }
+.tt-statusbar-dot {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--border-strong);
+}
+.tt-statusbar-dot.warn { background: var(--warn); }
+.tt-statusbar-dot.bad { background: var(--bad); }
+
+/* Body split: sidebar + main */
+.tt-body {
+  display: grid;
+  grid-template-columns: 300px 1fr;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* ── Unscheduled panel ───────────────────────────────────── */
+.tt-sidebar {
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  min-height: 0;
+}
+
+.tt-sidebar-head {
+  padding: 12px 14px 10px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.tt-sidebar-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tt-sidebar-title {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-faint);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tt-sidebar-count {
+  height: 18px;
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 10px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tt-sidebar-body {
+  overflow-y: auto;
+  flex: 1;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.tt-sidebar-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 32px 16px;
+  text-align: center;
+  color: var(--text-faint);
+  font-size: 13px;
+}
+.tt-sidebar-empty svg { color: var(--border-strong); }
+
+/* ── Unscheduled session card ─────────────────────────── */
+.ucard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px 11px 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--type);
+  background: var(--surface);
+  cursor: grab;
+  user-select: none;
+  transition: box-shadow 0.15s, border-color 0.15s, transform 0.1s;
+}
+.ucard:hover {
+  border-color: color-mix(in srgb, var(--type) 55%, var(--border));
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
+  transform: translateY(-1px);
+}
+.ucard:active { cursor: grabbing; }
+.ucard:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ucard.dragging { opacity: 0.55; transform: scale(0.97); box-shadow: none; }
+
+.ucard-top { display: flex; align-items: center; gap: 9px; min-width: 0; }
+
+/* the type, recognisable before reading anything: a tinted tile with its icon */
+.ucard-icon {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  color: var(--type);
+  background: color-mix(in srgb, var(--type) 14%, transparent);
+}
+.ucard-title { display: flex; flex-direction: column; min-width: 0; flex: 1; line-height: 1.25; }
+.ucard-code { font-size: 14px; font-weight: 700; letter-spacing: -0.01em; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ucard-name { font-size: 11.5px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.ucard-type-badge {
+  flex-shrink: 0;
+  align-self: flex-start;
+  height: 18px;
+  padding: 0 7px;
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--type);
+  background: color-mix(in srgb, var(--type) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--type) 28%, transparent);
+}
+
+.ucard-rows { display: flex; flex-direction: column; gap: 3px; padding-top: 7px; border-top: 1px solid var(--border); }
+.ucard-row { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 11.5px; color: var(--text-muted); }
+.ucard-row svg { flex-shrink: 0; color: var(--text-faint); }
+.ucard-row > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ucard-row.is-pending, .ucard-row.is-pending svg { color: var(--text-faint); }
+
+/* a quiet "not yet" marker (replaces the dashed border and the pill) */
+.status-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 2px;
+  border-radius: 50%;
+  vertical-align: 1px;
+  background: var(--warn);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 18%, transparent);
+}
+
+.ucard-drag-hint { position: absolute; top: 8px; right: 8px; color: var(--border-strong); opacity: 0; transition: opacity 0.15s; }
+.ucard:hover .ucard-drag-hint { opacity: 1; }
+.ucard:hover .ucard-type-badge { visibility: hidden; }
+
+/* ── Timetable main area ────────────────────────────────── */
+.tt-main {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.tt-hint-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  height: 38px; /* fixed: the grid below must not move when a drag starts */
+  padding: 0 18px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 500;
+  flex-shrink: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.tt-hint-bar span { overflow: hidden; text-overflow: ellipsis; }
+.tt-hint-bar.idle { background: var(--surface); color: var(--text-faint); }
+.tt-hint-bar.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-bottom-color: color-mix(in srgb, var(--accent) 25%, transparent);
+}
+
+.tt-legend {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  box-sizing: border-box;
+  height: 30px; /* fixed, like the hint bar above it */
+  padding: 0 18px;
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  background: var(--surface);
+}
+.tt-legend-item {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.tt-legend-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+  flex-shrink: 0;
+}
+
+.tt-grid-wrap {
+  flex: 1;
+  overflow: auto;
+  padding: 16px 18px 24px;
+}
+
+/* ── New Timetable Grid ─────────────────────────────────── */
+.tt-grid {
+  min-width: 820px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  overflow: hidden;
+  box-shadow: var(--shadow);
+}
+
+.tt-grid-header {
+  display: grid;
+  grid-template-columns: 80px repeat(7, 1fr);
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+}
+
+.tt-grid-corner {
+  padding: 10px 12px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-faint);
+  border-right: 1px solid var(--border);
+}
+
+.tt-period-head {
+  padding: 8px 10px;
+  text-align: center;
+  border-right: 1px solid var(--border);
+}
+.tt-period-head:last-child { border-right: none; }
+
+.tt-period-num {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  display: block;
+}
+
+.tt-period-time {
+  font-size: 10px;
+  color: var(--text-faint);
+  margin-top: 1px;
+  display: block;
+}
+
+.tt-grid-body {
+  display: flex;
+  flex-direction: column;
+}
+
+.tt-grid-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 80px repeat(7, 1fr);
+  border-bottom: 1px solid var(--border);
+  min-height: 88px;
+}
+.tt-grid-row:last-child { border-bottom: none; }
+
+.tt-day-label {
+  background: var(--surface-2);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 6px;
+  flex-shrink: 0;
+}
+
+.tt-day-abbr {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.tt-day-full {
+  font-size: 9px;
+  color: var(--text-faint);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-top: 2px;
+}
+
+/* ── Grid cells ─────────────────────────────────────────── */
+.tt-cell {
+  position: relative;
+  border-right: 1px solid var(--border);
+  min-height: 88px;
+  padding: 4px 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  transition: background 0.12s;
+  overflow: hidden;
+}
+.tt-cell:last-child { border-right: none; }
+
+/* When only one chip is in the cell (status badge is absolutely positioned so doesn't count),
+   expand it to fill the cell height so the grid looks clean and intentional. */
+.tt-cell .tt-chip:only-of-type {
+  flex: 1;
+}
+
+/* Merged cell: spans multiple period columns */
+.tt-cell-merged {
+  border-right: 1px solid var(--border);
+  position: relative;
+}
+.tt-cell-merged:last-child { border-right: none; }
+
+/* In a merged cell the single chip always fills the full height */
+.tt-cell-merged .tt-chip {
+  flex: 1;
+}
+
+/* While a session is being moved, its merged cell is split into one target per period (see renderSubCell). */
+.tt-subcells { position: absolute; inset: 0; z-index: 3; display: grid; }
+.tt-subcell { min-width: 0; border-left: 1px dashed var(--border-strong); transition: background 0.12s; }
+.tt-subcell:first-child { border-left: none; }
+.tt-subcell.drop-available { background: color-mix(in srgb, var(--ok-soft) 70%, transparent); cursor: copy; }
+.tt-subcell.drop-warning { background: color-mix(in srgb, var(--warn-soft) 80%, transparent); cursor: copy; }
+.tt-subcell.drop-conflict { background: repeating-linear-gradient(135deg, var(--bad-soft), var(--bad-soft) 5px, transparent 5px, transparent 10px); cursor: not-allowed; }
+.tt-subcell.drop-none { background: color-mix(in srgb, var(--surface-2) 70%, transparent); cursor: not-allowed; }
+
+/* Wide chip inside a merged cell: the details sit side by side so the extra width is used, never clipped */
+.tt-chip-wide { padding: 8px 12px 8px 12px; gap: 6px; }
+
+/* Drop states */
+.tt-cell.drop-available {
+  background: color-mix(in srgb, var(--ok-soft) 80%, transparent);
+  cursor: copy;
+}
+.tt-cell.drop-warning {
+  background: color-mix(in srgb, var(--warn-soft) 90%, transparent);
+  cursor: copy;
+}
+.tt-cell.drop-conflict {
+  background: repeating-linear-gradient(
+    135deg,
+    var(--bad-soft), var(--bad-soft) 5px,
+    transparent 5px, transparent 10px
+  );
+  cursor: not-allowed;
+}
+.tt-cell.drop-none {
+  background: var(--surface-2);
+}
+/* (the per-cell hover outline was replaced by one snapped .tt-drop-preview) */
+
+/* Room selection state after dropping */
+.tt-cell.awaiting-room {
+  background: color-mix(in srgb, var(--accent-soft) 70%, transparent);
+  outline: 2px dashed var(--accent);
+  outline-offset: -2px;
+}
+
+.tt-cell-status-badge {
+  position: absolute;
+  right: 5px;
+  bottom: 3px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-faint);
+  pointer-events: none;
+}
+.tt-cell.drop-available .tt-cell-status-badge { color: var(--ok); }
+.tt-cell.drop-warning .tt-cell-status-badge { color: var(--warn); }
+.tt-cell.drop-conflict .tt-cell-status-badge { color: var(--bad); }
+
+/* ── Session chip on the timetable ──────────────────────── */
+.tt-chip {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+  width: 100%;
+  min-height: 0;
+  padding: 6px 8px 6px 10px;
+  border-radius: 8px;
+  font-size: 11px;
+  line-height: 1.3;
+  text-align: left;
+  color: var(--text);
+  cursor: pointer;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--type) 11%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--type) 26%, transparent);
+  border-left: 3px solid var(--type);
+  transition: box-shadow 0.1s, transform 0.1s;
+}
+.tt-chip:hover { box-shadow: 0 3px 10px rgba(0, 0, 0, 0.14); transform: translateY(-1px); z-index: 2; position: relative; }
+.tt-chip[draggable="true"] { cursor: grab; }
+.tt-chip[draggable="true"]:active { cursor: grabbing; }
+.tt-chip.dragging { opacity: 0.4; transform: none; pointer-events: none; } /* the session being moved is a ghost: the periods under it stay clickable */
+.tt-chip.has-warning { box-shadow: inset 0 0 0 1.5px var(--warn); }
+.tt-chip.has-conflict { box-shadow: inset 0 0 0 2px var(--bad); }
+
+.tt-chip-top { display: flex; align-items: center; gap: 5px; min-width: 0; font-weight: 700; }
+.tt-chip-code { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; letter-spacing: -0.01em; }
+.tt-type-pill {
+  flex-shrink: 0;
+  height: 15px;
+  padding: 0 5px;
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--type);
+  background: color-mix(in srgb, var(--type) 16%, transparent);
+}
+.tt-chip-span { flex-shrink: 0; font-size: 9px; font-weight: 600; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.tt-chip-marks { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; color: var(--text-faint); }
+
+.tt-chip-details { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tt-chip-line { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 10.5px; color: var(--text-muted); font-weight: 500; }
+.tt-chip-line svg { flex-shrink: 0; color: var(--text-faint); }
+.tt-chip-line > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tt-chip-sep { flex-shrink: 0; color: var(--text-faint); }
+.tt-chip-line > .tt-chip-room { flex-shrink: 0; overflow: visible; font-weight: 700; color: var(--text); }
+.tt-chip-pending { color: var(--text-faint); font-style: italic; }
+.tt-chip-line.is-pending { color: var(--text-faint); }
+.tt-chip-cont { font-style: italic; color: var(--text-faint); font-size: 10px; }
+
+/* overflow "+N more" button */
+.tt-cell-more {
+  font-size: 10px;
+  color: var(--text-muted);
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 1px 4px;
+  text-align: left;
+}
+
+/* ── Room picker popup (appears in cell after drop) ──── */
+.tt-room-picker {
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  z-index: 20;
+  background: var(--surface);
+  border: 1.5px solid var(--accent);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-lg);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  animation: popupIn 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+  min-width: 200px;
+  max-width: 320px;
+}
+@keyframes popupIn {
+  from { opacity: 0; transform: translateY(-6px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.tt-room-picker-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.tt-room-picker-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.tt-room-btn {
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  cursor: pointer;
+  font-weight: 700;
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  transition: border-color 0.12s, background 0.12s;
+  white-space: nowrap;
+}
+.tt-room-btn:hover { border-color: var(--ok); color: var(--ok); }
+.tt-room-btn.selected { background: var(--ok); border-color: var(--ok); color: #fff; }
+.tt-room-btn small { font-weight: 400; font-size: 9px; color: var(--text-faint); }
+.tt-room-btn.selected small { color: rgba(255,255,255,0.75); }
+
+.tt-room-picker-actions {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+.tt-room-picker-no-rooms {
+  font-size: 12px;
+  color: var(--bad);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tt-room-section-label {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-faint);
+  width: 100%;
+  padding-top: 2px;
+}
+
+/* ── Session detail panel (right side) ──────────────────── */
+.tt-detail {
+  position: fixed;
+  top: 0; right: 0; bottom: 0;
+  width: min(400px, 100vw);
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+  box-shadow: var(--shadow-lg);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  animation: slideInRight 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes slideInRight {
+  from { transform: translateX(100%); opacity: 0; }
+  to { transform: translateX(0); opacity: 1; }
+}
+
+.tt-detail-head {
+  padding: 14px 16px 12px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.tt-detail-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.tt-detail-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tt-detail-section-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-faint);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tt-detail-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  padding: 6px 10px;
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+}
+
+.tt-detail-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* ── Conflict / warning notices in session detail ─────── */
+.tt-conflict-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tt-conflict-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+}
+.tt-conflict-item.conflict { background: var(--bad-soft); color: var(--bad); }
+.tt-conflict-item.warning { background: var(--warn-soft); color: var(--warn); }
+.tt-conflict-item svg { flex-shrink: 0; margin-top: 1px; }
+
+/* ── Composer (new session form) ────────────────────────── */
+.tt-composer {
+  position: fixed;
+  inset: 0;
+  background: rgba(12, 16, 24, 0.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 50;
+  padding: 16px;
+  backdrop-filter: blur(2px);
+  animation: overlayFadeIn 0.15s ease;
+}
+
+.tt-composer-panel {
+  background: var(--surface);
+  border-radius: 10px;
+  box-shadow: var(--shadow-lg);
+  width: min(560px, 100%);
+  max-height: calc(100vh - 32px);
+  display: flex;
+  flex-direction: column;
+  animation: modalPopIn 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* ── Drop-zone feedback overlay on timetable cell ────── */
+.tt-cell-overlay {
+  position: absolute;
+  inset: 0;
+  border-radius: 4px;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+/* ── Inline move hint ───────────────────────────────── */
+.tt-move-hint {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  background: var(--accent);
+  color: var(--accent-text);
+  padding: 8px 18px;
+  border-radius: 20px;
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: var(--shadow-lg);
+  pointer-events: none;
+  z-index: 60;
+  animation: popIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  white-space: nowrap;
+}
+@keyframes popIn {
+  from { opacity: 0; transform: translate(-50%, -50%) scale(0.9); }
+  to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+
+/* ── No term state ───────────────────────────────────── */
+.tt-no-term {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  padding: 40px;
+}
+
+/* ── Responsive ──────────────────────────────────────── */
+@media (max-width: 1100px) {
+  .tt-body { grid-template-columns: 260px 1fr; }
+}
+
+@media (max-width: 860px) {
+  .tt-body { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  .tt-sidebar {
+    max-height: 220px;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+  .tt-sidebar-body { flex-direction: row; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; padding: 8px 10px; }
+  .ucard { min-width: 200px; flex-shrink: 0; }
+}
+
+/* Shown when the selected academic year has no groups at all. */
+
+/* ── Level timetable vs Group timetable ──────────────────────────────────── */
+.tt-viewswitch {
+  display: inline-flex;
+  padding: 3px;
+  gap: 2px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+.tt-viewswitch button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 7px;
+  background: none;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+.tt-viewswitch button:hover { color: var(--text); }
+.tt-viewswitch button.on { background: var(--accent); color: var(--accent-text, #fff); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); }
+.tt-vl-short { display: none; }
+.tt-viewswitch button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+@media (max-width: 720px) {
+  .tt-topbar { padding: 10px 14px 8px; }
+  .tt-vl-full { display: none; }
+  .tt-vl-short { display: inline; }
+  .tt-topbar-spacer { display: none; }
+  .tt-topbar-actions { width: 100%; }
+  .tt-field { flex: 1 1 140px; }
+  .tt-select { flex: 1; min-width: 0; }
+}
+@media (max-width: 520px) {
+  .tt-topbar-actions { justify-content: flex-start; }
+  .tt-field { flex-basis: 100%; }
+  .tt-select { flex: 1; }
+  .tt-action span { display: none; }
+  .tt-action { padding: 0 10px; }
+  /* A bottom sheet: anchored to the screen, so it is always in view whatever the page has scrolled to. */
+  .tt-pop { position: fixed; top: auto; bottom: 16px; left: 16px; right: 16px; width: auto; max-width: none; max-height: calc(100vh - 32px); overflow-y: auto; z-index: 70; }
+}
+
+
+/* A lecture shared by several groups is marked on its chip, in both views. */
+.tt-shared-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 14px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 700;
+  color: var(--lecture);
+  background: color-mix(in srgb, var(--lecture) 14%, transparent);
+  white-space: nowrap;
+}
+
+
+.tt-lecture-hint {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 8px;
+  padding: 9px 11px;
+  border-radius: 9px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-muted);
+  background: color-mix(in srgb, var(--lecture) 8%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--lecture) 30%, var(--border));
+}
+.tt-lecture-hint svg { color: var(--lecture); flex-shrink: 0; }
+.tt-lecture-hint span { flex: 1 1 160px; }
+
+/* Non-blocking note when the year has no groups yet, and the marker on lectures waiting for groups. */
+
+/* ── Drop preview: one block snapped to the exact cells a drop would fill ───────────── */
+.tt-drop-preview {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  z-index: 3;
+  pointer-events: none; /* never changes what is dropped on */
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  overflow: hidden;
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--text);
+  border: 2px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 22%, var(--surface));
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  animation: ttPreviewIn 0.08s ease-out;
+}
+.tt-drop-preview.ok   { border-color: var(--ok);   background: color-mix(in srgb, var(--ok) 20%, var(--surface)); }
+.tt-drop-preview.warn { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 20%, var(--surface)); }
+.tt-drop-preview.bad  { border-color: var(--bad);  background: color-mix(in srgb, var(--bad) 18%, var(--surface)); }
+.tt-drop-preview-title { font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tt-drop-preview-sub { color: var(--text-muted); white-space: nowrap; }
+.tt-drop-preview-detail { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tt-drop-preview.ok .tt-drop-preview-detail { color: var(--ok); }
+.tt-drop-preview.warn .tt-drop-preview-detail { color: var(--warn); }
+.tt-drop-preview.bad .tt-drop-preview-detail { color: var(--bad); }
+@keyframes ttPreviewIn { from { opacity: 0; transform: scale(0.98); } to { opacity: 1; transform: scale(1); } }
+
+/* Status label inside a cell: only for busy / check, small and out of the way. */
+.tt-cell-status-badge { font-size: 9px; letter-spacing: 0.03em; text-transform: uppercase; opacity: 0.85; }
+
+/* ── Slim, dismissible notice and the hover help beside the view switch ───────────────────────── */
+.tt-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 16px 0;
+  padding: 4px 6px 4px 12px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-muted);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+.tt-banner > svg { flex-shrink: 0; color: var(--accent); }
+.tt-banner > span { flex: 1; min-width: 0; }
+.tt-banner strong { color: var(--text); font-weight: 600; }
+.tt-banner .linklike { background: none; border: none; padding: 0; color: var(--accent); cursor: pointer; font: inherit; text-decoration: underline; }
+.tt-help { display: inline-flex; align-items: center; color: var(--text-faint); cursor: help; border-radius: 50%; padding: 2px; }
+.tt-help:hover, .tt-help:focus-visible { color: var(--accent); outline: none; }
+
+.ucard-source { font-style: italic; color: var(--accent); font-size: 10.5px; }
+
+/* ── Add group (from the timetable) ─────────────────────────────────────────────────────────── */
+.agd-chip { padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--text); background: var(--surface); border: 1px solid var(--border); }

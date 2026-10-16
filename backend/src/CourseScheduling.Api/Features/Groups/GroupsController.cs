@@ -1,0 +1,221 @@
+using CourseScheduling.Api.Common;
+using CourseScheduling.Domain;
+using CourseScheduling.Domain.Entities;
+using CourseScheduling.Infrastructure;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace CourseScheduling.Api.Features.Groups;
+
+/// <summary>Student groups, each belonging to one academic year (R-GRP-05..13).</summary>
+[ApiController]
+public sealed class GroupsController(SchedulingDbContext db) : ControllerBase
+{
+    [HttpGet("api/academic-years/{yearId:int}/groups")]
+    public async Task<IReadOnlyList<GroupDto>> List(int yearId, CancellationToken ct)
+    {
+        var sessionCounts = await db.SessionGroups.AsNoTracking()
+            .Where(sg => sg.Group.AcademicYearId == yearId)
+            .GroupBy(sg => sg.GroupId)
+            .Select(g => new { GroupId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.GroupId, x => x.Count, ct);
+
+        var groups = await Query().Where(g => g.AcademicYearId == yearId).ToListAsync(ct);
+        return groups
+            .OrderBy(g => g.Program?.Name).ThenBy(g => g.Specialization?.Name).ThenBy(g => g.Level).ThenBy(g => g.Name)
+            .Select(g => ToDto(g, sessionCounts.GetValueOrDefault(g.Id)))
+            .ToList();
+    }
+
+    [HttpPost("api/academic-years/{yearId:int}/groups")]
+    public async Task<GroupDto> Create(int yearId, SaveGroupRequest request, CancellationToken ct)
+    {
+        if (!await db.AcademicYears.AnyAsync(y => y.Id == yearId, ct))
+        {
+            throw BusinessRuleException.NotFound("Academic year");
+        }
+
+        var group = new StudentGroup { AcademicYearId = yearId, Name = "" };
+        await ApplyAsync(group, request, ct);
+        db.Groups.Add(group);
+        await db.SaveChangesAsync(ct);
+        return await GetAsync(group.Id, ct);
+    }
+
+    [HttpPut("api/groups/{id:int}")]
+    public async Task<GroupDto> Update(int id, SaveGroupRequest request, CancellationToken ct)
+    {
+        var group = await db.Groups.FirstOrDefaultAsync(g => g.Id == id, ct) ?? throw BusinessRuleException.NotFound("Group");
+        await ApplyAsync(group, request, ct);
+        group.IsArchived = request.IsArchived ?? group.IsArchived;
+        await db.SaveChangesAsync(ct);
+        return await GetAsync(id, ct);
+    }
+
+    /// <summary>Deleting is only for correcting mistakes: a group that is on the timetable must be archived instead.</summary>
+    [HttpDelete("api/groups/{id:int}")]
+    public async Task<IActionResult> Delete(int id, CancellationToken ct)
+    {
+        var group = await db.Groups.FirstOrDefaultAsync(g => g.Id == id, ct) ?? throw BusinessRuleException.NotFound("Group");
+        if (await db.SessionGroups.AnyAsync(sg => sg.GroupId == id, ct))
+        {
+            throw BusinessRuleException.Conflict("This group is on the timetable. Archive it instead of deleting it.");
+        }
+
+        db.Groups.Remove(group);
+        await db.SaveChangesAsync(ct);
+        return NoContent();
+    }
+
+    /// <summary>
+    /// A Level is either Direct-Groups mode or Department mode, never both (mutual exclusivity checked against
+    /// existing Sections/Groups below, since Postgres can't express a cross-table rule declaratively). A Group is
+    /// either fully Unassigned (no Program, no Level, no Section) or fully placed: placed via a Section means
+    /// Program/Level are derived from it; placed directly means Program/Level come from the request. A
+    /// Specialization only ever exists inside a Section/Department (ck_groups_specialization_needs_section).
+    /// </summary>
+    private async Task ApplyAsync(StudentGroup group, SaveGroupRequest request, CancellationToken ct)
+    {
+        var name = Text.Required(request.Name, "Group name");
+
+        if (request.StudentCount is <= 0)
+        {
+            throw new BusinessRuleException("Student count must be greater than zero (or left empty).");
+        }
+
+        int? programId = null;
+        int? groupLevel = null;
+        StudentGroupSection? placedSection = null;
+
+        if (request.SectionId is { } sectionId)
+        {
+            var section = await db.Sections.FirstOrDefaultAsync(s => s.Id == sectionId, ct)
+                ?? throw BusinessRuleException.NotFound("Section");
+            placedSection = section;
+
+            if (section.AcademicYearId != group.AcademicYearId)
+            {
+                throw new BusinessRuleException("The selected section belongs to a different academic year.");
+            }
+
+            programId = section.ProgramId;
+            groupLevel = section.Level;
+        }
+        else if (request.ProgramId is { } directProgramId)
+        {
+            if (request.Level is not { } directLevel || !SchedulingRules.IsValidLevel(directLevel))
+            {
+                throw new BusinessRuleException("Level must be 1, 2, 3 or 4.");
+            }
+
+            if (request.SpecializationId is not null)
+            {
+                throw new BusinessRuleException("A specialization requires a Department (direct Groups under a Level cannot have one).");
+            }
+
+            var directProgram = await db.Programs.FirstOrDefaultAsync(p => p.Id == directProgramId, ct)
+                ?? throw BusinessRuleException.NotFound("Program");
+            if (!directProgram.IsActive && directProgramId != group.ProgramId)
+            {
+                throw new BusinessRuleException($"{directProgram.Name} is inactive and cannot be used for groups.");
+            }
+
+            var hasDepartments = await db.Sections.AnyAsync(s =>
+                s.AcademicYearId == group.AcademicYearId && s.ProgramId == directProgramId && s.Level == directLevel, ct);
+            if (hasDepartments)
+            {
+                throw BusinessRuleException.Conflict($"Level {directLevel} is organized into Departments. Groups must be added inside a Department.");
+            }
+
+            programId = directProgramId;
+            groupLevel = directLevel;
+        }
+        else if (request.SpecializationId is not null)
+        {
+            throw new BusinessRuleException("A specialization requires a Department (every placed Group belongs to one).");
+        }
+
+        if (request.SpecializationId is { } specId)
+        {
+            var specialization = await db.Specializations.FirstOrDefaultAsync(s => s.Id == specId, ct)
+                ?? throw BusinessRuleException.NotFound("Specialization");
+            if (specialization.ProgramId != programId)
+            {
+                throw new BusinessRuleException($"{specialization.Name} does not belong to the selected section's program.");
+            }
+
+            // A specialization belongs to one Department (and its copies at higher Levels), so a group can only use
+            // one of its own Department's specializations.
+            var owner = await db.Sections.FirstAsync(s => s.Id == specialization.SectionId, ct);
+            if (placedSection is null || !SpecializationScope.SameDepartment(owner, placedSection))
+            {
+                throw new BusinessRuleException($"{specialization.Name} belongs to Department \"{owner.Name}\" and can only be used by groups in that department.");
+            }
+
+            if (groupLevel is { } placedLevel && !SchedulingRules.IsSpecializationAvailableAt(specialization.MinimumLevel, placedLevel))
+            {
+                throw new BusinessRuleException($"{specialization.Name} starts at Level {specialization.MinimumLevel} and cannot be used at Level {placedLevel}.");
+            }
+
+            if (!specialization.IsActive && specId != group.SpecializationId)
+            {
+                throw new BusinessRuleException($"{specialization.Name} is inactive and cannot be used for groups.");
+            }
+        }
+
+        var duplicate = await db.Groups.AnyAsync(g =>
+            g.Id != group.Id &&
+            g.AcademicYearId == group.AcademicYearId &&
+            g.ProgramId == programId &&
+            g.SpecializationId == request.SpecializationId &&
+            g.Level == groupLevel &&
+            g.SectionId == request.SectionId &&
+            g.Name.ToLower() == name.ToLower(), ct);
+        if (duplicate)
+        {
+            throw BusinessRuleException.Conflict($"\"{name}\" already exists in the same place for this academic year.");
+        }
+
+        group.Name = name;
+        group.ProgramId = programId;
+        group.SpecializationId = request.SpecializationId;
+        group.Level = groupLevel;
+        group.SectionId = request.SectionId;
+        group.StudentCount = request.StudentCount;
+    }
+
+    private IQueryable<StudentGroup> Query() =>
+        db.Groups.AsNoTracking().Include(g => g.Program).Include(g => g.Specialization).Include(g => g.Section);
+
+    private async Task<GroupDto> GetAsync(int id, CancellationToken ct)
+    {
+        var group = await Query().FirstAsync(g => g.Id == id, ct);
+        return ToDto(group, await db.SessionGroups.CountAsync(sg => sg.GroupId == id, ct));
+    }
+
+    private static GroupDto ToDto(StudentGroup g, int sessionCount) => new(
+        g.Id, g.AcademicYearId, g.Name, g.ProgramId, g.Program?.Name, g.SpecializationId, g.Specialization?.Name,
+        g.Level, g.SectionId, g.Section?.Name, g.StudentCount, g.IsArchived, GroupLabels.Describe(g), sessionCount);
+}
+
+public sealed record GroupDto(
+    int Id,
+    int AcademicYearId,
+    string Name,
+    int? ProgramId,
+    string? ProgramName,
+    int? SpecializationId,
+    string? SpecializationName,
+    int? Level,
+    int? SectionId,
+    string? SectionName,
+    int? StudentCount,
+    bool IsArchived,
+    string DisplayName,
+    int SessionCount);
+
+/// <summary>
+/// ProgramId/Level are only used for a direct Group (no SectionId) — when SectionId is given they're ignored and
+/// derived from it instead, so the two can never drift out of sync (see ApplyAsync).
+/// </summary>
+public sealed record SaveGroupRequest(string Name, int? SectionId, int? ProgramId, int? Level, int? SpecializationId, int? StudentCount, bool? IsArchived);

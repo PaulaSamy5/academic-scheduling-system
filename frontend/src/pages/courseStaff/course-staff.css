@@ -1,0 +1,119 @@
+/* ─── Course staff (cs-*): the table summary, the assign dialog and the copy dialog ─────────────────────────────
+   They reuse the Edit Course dialog's shell (.cd-modal), so only what is specific to staff is styled here. */
+
+/* ── In the catalogue table ───────────────────────────────── */
+.cs-summary-cell { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.cs-lead { display: inline-flex; align-items: center; gap: 7px; min-width: 0; font-size: 13px; }
+.cs-lead b { flex-shrink: 0; padding: 1px 6px; border-radius: 6px; background: color-mix(in srgb, var(--lecture) 14%, transparent); color: var(--lecture); font-size: 10.5px; font-weight: 700; letter-spacing: 0.03em; }
+.cs-lead-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--text); }
+.cs-more { flex-shrink: 0; padding: 0 6px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); color: var(--text-muted); font-size: 11px; font-weight: 700; }
+.cs-pills { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.cs-pill { --tc: var(--tutorial); padding: 1px 8px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--tc) 30%, transparent); background: color-mix(in srgb, var(--tc) 12%, transparent); color: var(--tc); font-size: 10.5px; font-weight: 700; white-space: nowrap; }
+.cs-pill-lab { --tc: var(--lab); }
+.cs-pill.cs-pill-none { border-style: dashed; background: none; color: var(--text-faint); }
+.cs-none { color: var(--text-faint); font-size: 12.5px; }
+tr.inactive .cs-summary-cell { opacity: 0.6; }
+
+/* ── Shared bits ──────────────────────────────────────────── */
+.cs-hint { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--text-muted); }
+.cs-hint-top { margin: -2px 0 -6px; }
+.cs-hint strong { color: var(--text); }
+.cs-section { display: flex; flex-direction: column; gap: 8px; }
+.cs-section .cd-section-label { display: flex; align-items: center; gap: 8px; }
+.cs-badge { padding: 1px 8px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--lecture) 30%, transparent); background: color-mix(in srgb, var(--lecture) 12%, transparent); color: var(--lecture); font-size: 10.5px; font-weight: 700; letter-spacing: 0.02em; text-transform: none; }
+.cs-badge-tutorial { border-color: color-mix(in srgb, var(--tutorial) 30%, transparent); background: color-mix(in srgb, var(--tutorial) 12%, transparent); color: var(--tutorial); }
+.cs-badge-lab { border-color: color-mix(in srgb, var(--lab) 30%, transparent); background: color-mix(in srgb, var(--lab) 12%, transparent); color: var(--lab); }
+.cs-badge-warn { border-color: color-mix(in srgb, var(--warn) 35%, transparent); background: var(--warn-soft); color: var(--warn); }
+.cs-empty { margin: 0; padding: 4px 2px; font-size: 12.5px; color: var(--text-faint); }
+.cs-avatar { display: grid; place-items: center; width: 28px; height: 28px; flex-shrink: 0; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-size: 11px; font-weight: 700; }
+
+/* ── A person in the assign dialog ────────────────────────── */
+.cs-row { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 7px 8px 7px 8px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
+.cs-who { display: flex; flex-direction: column; flex: 1; min-width: 0; line-height: 1.3; }
+.cs-who strong { font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cs-who small { font-size: 12px; color: var(--text-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cs-flag { flex-shrink: 0; padding: 1px 8px; border-radius: 999px; background: var(--warn-soft); color: var(--warn); font-size: 10.5px; font-weight: 700; }
+.cs-star { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; height: 28px; padding: 0 8px; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--text-faint); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.cs-star:hover { background: var(--border); color: var(--text); }
+.cs-star.on { color: var(--warn); background: color-mix(in srgb, var(--warn) 12%, transparent); border-color: color-mix(in srgb, var(--warn) 28%, transparent); }
+.cs-star:focus-visible, .cs-remove:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.cs-remove { display: grid; place-items: center; width: 28px; height: 28px; flex-shrink: 0; border: none; border-radius: 8px; background: none; color: var(--text-faint); cursor: pointer; }
+.cs-remove:hover { background: var(--bad-soft); color: var(--bad); }
+
+/* ── Records the existing data does not settle ────────────── */
+.cs-review { padding: 12px; border: 1px solid color-mix(in srgb, var(--warn) 30%, var(--border)); border-radius: 14px; background: color-mix(in srgb, var(--warn) 5%, transparent); }
+.cs-pending { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 7px 8px; border: 1px dashed color-mix(in srgb, var(--warn) 45%, var(--border)); border-radius: 12px; background: var(--surface); }
+.cs-pending .cs-who small { white-space: normal; overflow: visible; }
+.cs-choices { display: inline-flex; gap: 6px; flex-shrink: 0; }
+.cs-choice { height: 28px; padding: 0 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-2); color: var(--text); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.cs-choice:hover { border-color: var(--accent); color: var(--accent); }
+.cs-choice:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* ── Offerings that already exist (after saving) ──────────── */
+.cs-offering { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); font-size: 13px; }
+.cs-offering span { color: var(--text-muted); }
+.cs-offering small { color: var(--text-faint); font-size: 12px; }
+
+/* ── The copy dialog ──────────────────────────────────────── */
+.modal.cs-modal-wide { width: min(1120px, 100%); }
+.cs-em { font-weight: 700; color: var(--text); }
+.cs-years { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+.cs-year { display: flex; flex-direction: column; gap: 6px; flex: 1 1 180px; font-size: 12.5px; font-weight: 600; color: var(--text); }
+.cs-arrow { margin-bottom: 11px; color: var(--text-faint); flex-shrink: 0; }
+.cs-summary { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
+.cs-status { display: inline-flex; align-items: center; height: 22px; padding: 0 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700; white-space: nowrap; }
+.cs-status-new { background: var(--ok-soft); color: var(--ok); }
+.cs-status-replace { background: var(--warn-soft); color: var(--warn); }
+.cs-status-same { background: var(--surface-2); color: var(--text-muted); border: 1px solid var(--border); }
+.cs-status-skipped { background: var(--bad-soft); color: var(--bad); }
+.cs-table-wrap { max-height: max(260px, 46vh); overflow: auto; border: 1px solid var(--border); border-radius: 12px; }
+/* A fixed column budget: the course and the two staff columns share what the Result column leaves, and chips shorten with an
+   ellipsis instead of widening the table past its box (which used to cut the Result column off). */
+.cs-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 13px; }
+.cs-table th:nth-child(2), .cs-table td:nth-child(2) { width: 140px; }
+.cs-table th { position: sticky; top: 0; z-index: 1; padding: 9px 12px; text-align: left; font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--text-faint); background: color-mix(in srgb, var(--surface-2) 70%, var(--surface)); border-bottom: 1px solid var(--border); white-space: nowrap; }
+.cs-table td { padding: 9px 12px; border-bottom: 1px solid var(--border); vertical-align: top; overflow: hidden; }
+.cs-table tr:last-child td { border-bottom: none; }
+.cs-table tbody tr:hover { background: color-mix(in srgb, var(--surface-2) 70%, transparent); }
+.cs-c-replace { width: 34px; text-align: center; }
+.cs-c-after { width: 30%; }
+.cs-c-after > * + * { margin-top: 5px; }
+.cs-c-after .cs-chips { margin-top: 5px; }
+.cs-table input[type='checkbox'] { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }
+.cs-code { display: block; font-weight: 700; color: var(--text); }
+.cs-cname { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text-muted); }
+.cs-chips { display: flex; flex-wrap: wrap; gap: 4px; max-width: 100%; }
+.cs-chip { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 1px 8px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); font-size: 11.5px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cs-chip b { font-size: 10px; color: var(--accent); }
+.cs-chip-more { color: var(--text-muted); font-weight: 700; }
+.cs-skip, .cs-note { display: block; margin-top: 3px; font-size: 11.5px; line-height: 1.35; white-space: normal; }
+.cs-skip { color: var(--bad); }
+.cs-note { color: var(--text-muted); }
+.cs-detail { display: flex; flex-direction: column; gap: 2px; margin-top: 5px; }
+.cs-detail small { display: block; font-size: 11.5px; line-height: 1.35; color: var(--text-muted); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.cs-detail b { color: var(--warn); font-weight: 700; }
+
+/* The three ways to treat staff the target year already has. */
+.cs-modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; border: none; min-width: 0; }
+.cs-modes legend { grid-column: 1 / -1; padding: 0; margin-bottom: 2px; }
+.cs-mode { display: flex; align-items: flex-start; gap: 9px; min-width: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); cursor: pointer; }
+.cs-mode:hover { border-color: var(--border-strong, var(--text-faint)); }
+.cs-mode.on { border-color: var(--accent); background: var(--accent-soft); }
+.cs-mode input { margin-top: 3px; accent-color: var(--accent); flex-shrink: 0; }
+.cs-mode span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cs-mode strong { font-size: 13px; }
+.cs-mode small { font-size: 11.5px; line-height: 1.4; color: var(--text-muted); }
+.cs-mode:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+.cs-row-same td, .cs-kept td { opacity: 0.62; }
+.cs-row-replace:not(.cs-kept) { background: color-mix(in srgb, var(--warn) 6%, transparent); }
+
+/* The dialog's subtitle may take two lines here, since it explains the whole action. */
+.modal.cs-modal-wide .modal-head p { white-space: normal; overflow: visible; text-overflow: clip; }
+
+@media (max-width: 640px) {
+  /* Too narrow for four columns side by side: the table keeps its width and scrolls inside its own box. */
+  .cs-table { min-width: 620px; }
+  .cs-arrow { display: none; }
+  .cs-modes { grid-template-columns: 1fr; }
+}
+

@@ -1,0 +1,791 @@
+/**
+ * SessionDetailModal
+ *
+ * Centered modal that opens when the user clicks a session chip.
+ * Has two modes:
+ *   • VIEW  — shows all session details (time, room, groups, staff, issues)
+ *   • EDIT  — inline editing: room selection + flexible staff assignment
+ *             Any staff member in the system can be added to the offering and then assigned.
+ *
+ * Backend constraints respected:
+ *   R-CF-06: OfferingStaffIds must reference OfferingStaff records (staff on the offering).
+ *            To assign someone new, we first call POST /api/offerings/{id}/staff, then include them.
+ *   Conflict validation: uses schedulingApi.check() live — same engine as the placement popup.
+ *   Save: uses schedulingApi.update() which runs EvaluateOrThrowAsync server-side — no bypass.
+ */
+
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  ArrowLeft,
+  Ban,
+  CalendarDays,
+  Check,
+  CircleAlert,
+  Clock,
+  DoorOpen,
+  Globe,
+  Loader2,
+  MoveRight,
+  Pencil,
+  Search,
+  Trash,
+  TriangleAlert,
+  UserPlus,
+  UserRound,
+  Users,
+  X,
+} from 'lucide-react'
+import { ApiError } from '../../api/client'
+import { keys, offeringsApi, schedulingApi, useGroups, useStaff } from '../../api/hooks'
+import { useTermSelection } from '../../state/TermContext'
+import type {
+  SchedulingIssue,
+  Session,
+  StaffOption,
+  StaffRole,
+} from '../../api/types'
+import { periodRange, roleLabel } from '../../api/types'
+import { groupRoomsByCategory } from '../../api/roomCategories'
+import { compositionFromSession, toDraft } from './draft'
+import './session-modal.css'
+
+// ─── Helpers ─────────────────────────────────────────────────────────────────
+
+const SHORT_TYPE = { Lecture: 'Lec', Tutorial: 'Tut', Lab: 'Lab' } as const
+
+function typeColor(type: Session['type']) {
+  return `var(--${type.toLowerCase()})`
+}
+
+/** "Group A · Business Technology · L1" → the leading part ("Group A") and the rest, so the letter can stand out. */
+function splitGroupName(displayName: string): { lead: string; rest: string } {
+  const [lead, ...rest] = displayName.split(' · ')
+  return { lead, rest: rest.join(' · ') }
+}
+
+/** Up to two initials of a person's name, for the small avatar. */
+function initialsOf(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean)
+  return (words.length === 0 ? '?' : words.length === 1 ? words[0].slice(0, 2) : words[0][0] + words[1][0]).toUpperCase()
+}
+
+function IssueRow({ issue }: { issue: SchedulingIssue }) {
+  const isConflict = issue.severity === 'Conflict'
+  return (
+    <div className={`sdm-issue ${isConflict ? 'conflict' : 'warning'}`}>
+      {isConflict ? <CircleAlert size={13} /> : <TriangleAlert size={13} />}
+      <span>{issue.message}</span>
+    </div>
+  )
+}
+
+// ─── Main component ───────────────────────────────────────────────────────────
+
+export default function SessionDetailModal({
+  session,
+  termId,
+  onClose,
+  onMove,
+  onDeleted,
+}: {
+  session: Session
+  termId: number
+  onClose: () => void
+  onMove: () => void
+  onDeleted: () => void
+}) {
+  const [mode, setMode] = useState<'view' | 'edit'>('view')
+
+  // Keyboard users start inside the dialog (Tab then reaches its controls in reading order).
+  const panelRef = useRef<HTMLDivElement>(null)
+  useEffect(() => { panelRef.current?.focus() }, [])
+
+  // Close on Escape
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', handler)
+    return () => window.removeEventListener('keydown', handler)
+  }, [onClose])
+
+  const hasConflict = session.issues.some((i) => i.severity === 'Conflict')
+  const hasWarning = session.issues.some((i) => i.severity === 'Warning')
+  const typeColor_ = typeColor(session.type)
+
+  return (
+    <div className="sdm-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div
+        className="sdm-panel"
+        ref={panelRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-label={`${session.courseCode} ${session.type} details`}
+        style={{ '--session-color': typeColor_ } as React.CSSProperties}
+      >
+        {/* ── Header ─────────────────────────────────────────────────────── */}
+        <div className="sdm-header">
+          <div className="sdm-header-top">
+            <div className="sdm-title-block">
+              <div className="sdm-title-row">
+                <span className="sdm-course-code">{session.courseCode}</span>
+                <span
+                  className="sdm-type-badge"
+                  title={session.type}
+                  style={{ background: `color-mix(in srgb, ${typeColor_} 16%, transparent)`, color: typeColor_, borderColor: `color-mix(in srgb, ${typeColor_} 32%, transparent)` }}
+                >
+                  {SHORT_TYPE[session.type]}
+                </span>
+                {session.isOnline && (
+                  <span className="sdm-badge sdm-badge-online">
+                    <Globe size={10} /> Online
+                  </span>
+                )}
+                {hasConflict && <span className="sdm-badge sdm-badge-conflict"><CircleAlert size={10} /> Conflict</span>}
+                {!hasConflict && hasWarning && <span className="sdm-badge sdm-badge-warn"><TriangleAlert size={10} /> Warning</span>}
+              </div>
+              <p className="sdm-course-name" title={session.courseName}>{session.courseName}</p>
+              {mode === 'edit' && (
+                <p className="sdm-mode-line"><Pencil size={12} /> Editing · {session.day} · {periodRange(session.startPeriod, session.periodCount)}</p>
+              )}
+            </div>
+            <button className="sdm-close-btn" onClick={onClose} aria-label="Close">
+              <X size={16} />
+            </button>
+          </div>
+        </div>
+
+        {/* ── Content ────────────────────────────────────────────────────── */}
+        <div className="sdm-body">
+          {mode === 'view' ? (
+            <ViewPane
+              session={session}
+              onEditClick={() => setMode('edit')}
+              onMoveClick={onMove}
+              termId={termId}
+              onDeleted={onDeleted}
+            />
+          ) : (
+            <EditPane
+              session={session}
+              termId={termId}
+              onCancel={() => setMode('view')}
+              onSaved={onClose}
+            />
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// ─── View pane ────────────────────────────────────────────────────────────────
+
+function ViewPane({
+  session,
+  onEditClick,
+  onMoveClick,
+  termId,
+  onDeleted,
+}: {
+  session: Session
+  onEditClick: () => void
+  onMoveClick: () => void
+  termId: number
+  onDeleted: () => void
+}) {
+  const client = useQueryClient()
+  const [confirming, setConfirming] = useState(false)
+  const [removing, setRemoving] = useState(false)
+  const [error, setError] = useState<unknown>(null)
+  const removeInFlight = useRef(false)   // set synchronously, so two quick clicks can only ever send one request
+  const keepRef = useRef<HTMLButtonElement>(null)
+
+  async function handleDelete() {
+    if (removeInFlight.current) return
+    removeInFlight.current = true
+    setRemoving(true)
+    setError(null)
+    try {
+      await schedulingApi.remove(session.id)
+      await Promise.all([
+        client.invalidateQueries({ queryKey: keys.timetable(termId) }),
+        client.invalidateQueries({ queryKey: keys.offerings(termId) }),
+        client.invalidateQueries({ queryKey: ['week', termId] }),
+      ])
+      onDeleted()
+    } catch (e) {
+      setError(e)
+      removeInFlight.current = false
+      setRemoving(false)
+    }
+  }
+
+  // While the confirmation is showing, focus starts on the safe choice, and Escape dismisses just the confirmation (a
+  // second Escape closes the dialog). Capture phase, so it runs before the dialog's own Escape handler.
+  useEffect(() => {
+    if (!confirming) return
+    keepRef.current?.focus()
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || removeInFlight.current) return
+      e.stopPropagation()
+      setConfirming(false)
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [confirming])
+
+  const hasConflict = session.issues.some((i) => i.severity === 'Conflict')
+
+  return (
+    <div className="sdm-view">
+      {/* Time & location */}
+      <section className="sdm-section">
+        <div className="sdm-section-label"><Clock size={12} /> When &amp; where</div>
+        <div className="sdm-facts">
+          <div className="sdm-fact">
+            <span className="sdm-fact-icon" aria-hidden="true"><CalendarDays size={16} /></span>
+            <span className="sdm-fact-text">
+              <strong>{session.day}</strong>
+              <small>{periodRange(session.startPeriod, session.periodCount)} · {session.periodCount * 50} min</small>
+            </span>
+          </div>
+          <div className="sdm-fact">
+            <span className="sdm-fact-icon" aria-hidden="true">{session.isOnline ? <Globe size={16} /> : <DoorOpen size={16} />}</span>
+            <span className="sdm-fact-text">
+              {session.isOnline ? (
+                <>
+                  <strong>Online</strong>
+                  <small>No room needed</small>
+                </>
+              ) : (
+                <>
+                  <strong>Room {session.roomCode ?? '—'}</strong>
+                  <small>{session.roomCode ? 'In person' : 'No room chosen'}</small>
+                </>
+              )}
+            </span>
+          </div>
+        </div>
+      </section>
+
+      {/* Groups */}
+      <section className="sdm-section">
+        <div className="sdm-section-label">
+          <Users size={12} /> Groups
+          {session.groups.length > 0 && <span className="sdm-count">{session.groups.length}</span>}
+        </div>
+        {session.groups.length === 0 && (
+          <p className="sdm-note">
+            Whole-level session: checked as one cohort, not against individual groups. Use <strong>Assign groups</strong> once groups exist (this same session is updated).
+          </p>
+        )}
+        {session.groups.length > 0 && (
+          <div className="sdm-chips">
+            {session.groups.map((g) => {
+              // "A · Business Technology · L1": the group's letter leads, the rest is secondary.
+              const { lead, rest } = splitGroupName(g.displayName)
+              return (
+                <span key={g.groupId} className="sdm-chip" title={g.displayName}>
+                  <span className="sdm-chip-lead">{lead}</span>
+                  {rest && <span className="sdm-chip-rest">{rest}</span>}
+                  {g.participation === 'Part' && (
+                    <span className="sdm-chip-note">
+                      {session.splitLabel ?? 'Split'}
+                      {g.partStudentCount ? ` · ${g.partStudentCount}` : ''}
+                    </span>
+                  )}
+                </span>
+              )
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Staff */}
+      <section className="sdm-section">
+        <div className="sdm-section-label"><UserRound size={12} /> Teaching staff</div>
+        {session.isStaffPending ? (
+          <div className="sdm-staff-row sdm-staff-pending">
+            <span className="sdm-avatar" aria-hidden="true"><UserRound size={14} /></span>
+            <span className="sdm-staff-name">Not assigned yet</span>
+            <span className="sdm-badge sdm-badge-warn">TBA</span>
+          </div>
+        ) : (
+          <div className="sdm-staff-list">
+            {session.staff.map((s) => (
+              <div key={s.offeringStaffId} className="sdm-staff-row">
+                <span className="sdm-avatar" aria-hidden="true">{initialsOf(s.fullName)}</span>
+                <span className="sdm-staff-name" title={s.fullName}>{s.fullName}</span>
+                {!s.isActive && <span className="sdm-badge sdm-badge-warn">Inactive</span>}
+                <span className="sdm-role">{roleLabel(s.role)}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Issues */}
+      {session.issues.length > 0 && (
+        <section className="sdm-section">
+          <div className="sdm-section-label" style={{ color: hasConflict ? 'var(--bad)' : 'var(--warn)' }}>
+            {hasConflict ? <CircleAlert size={12} /> : <TriangleAlert size={12} />} Issues
+          </div>
+          <div className="sdm-issues">
+            {session.issues.map((iss, i) => <IssueRow key={i} issue={iss} />)}
+          </div>
+        </section>
+      )}
+
+      {/* Error */}
+      {!!error && (
+        <div className="sdm-issue conflict">
+          <CircleAlert size={13} />
+          <span>{error instanceof Error ? error.message : 'Something went wrong.'}</span>
+        </div>
+      )}
+
+      {/* Actions */}
+      <div className="sdm-actions">
+        {session.groups.length === 0 && (
+          <button className="sdm-btn sdm-btn-primary" onClick={onEditClick}>
+            <Users size={14} /> Assign groups
+          </button>
+        )}
+        <button className={`sdm-btn ${session.groups.length === 0 ? '' : 'sdm-btn-primary'}`} onClick={onEditClick}>
+          <Pencil size={14} /> Edit session
+        </button>
+        <button className="sdm-btn" onClick={onMoveClick}>
+          <MoveRight size={14} /> Move to another slot
+        </button>
+        {confirming ? (
+          <div className="sdm-confirm" role="alertdialog" aria-labelledby="sdm-confirm-title" aria-describedby="sdm-confirm-desc">
+            <span className="sdm-confirm-icon" aria-hidden="true"><Trash size={16} /></span>
+            <div className="sdm-confirm-text">
+              <strong id="sdm-confirm-title">Remove this session from the timetable?</strong>
+              <p id="sdm-confirm-desc">
+                {session.courseCode} {session.type} on {session.day}, {periodRange(session.startPeriod, session.periodCount)} will be deleted.
+                The course and its groups are not affected, so it goes back to the unscheduled list.
+              </p>
+            </div>
+            <div className="sdm-confirm-actions">
+              <button ref={keepRef} className="sdm-btn" onClick={() => setConfirming(false)} disabled={removing}>
+                <ArrowLeft size={14} /> Keep session
+              </button>
+              <button className="sdm-btn sdm-btn-remove" onClick={handleDelete} disabled={removing} aria-busy={removing}>
+                {removing ? <Loader2 size={14} className="sdm-spin" /> : <Trash size={14} />} {removing ? 'Removing…' : 'Remove session'}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button className="sdm-btn sdm-btn-danger" onClick={() => setConfirming(true)}>
+            <Trash size={14} /> Remove from timetable
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}
+
+// ─── Edit pane ────────────────────────────────────────────────────────────────
+
+function EditPane({
+  session,
+  termId,
+  onCancel,
+  onSaved,
+}: {
+  session: Session
+  termId: number
+  onCancel: () => void
+  onSaved: () => void
+}) {
+  const client = useQueryClient()
+  const composition = useMemo(() => compositionFromSession(session), [session])
+  const { year } = useTermSelection()
+  const { data: yearGroups = [] } = useGroups(year?.id)
+  // Groups attending. Existing entries keep their Whole/Part setting; added ones attend whole. This edits the SAME session.
+  const [groupInputs, setGroupInputs] = useState(composition.groups)
+  const [groupQuery, setGroupQuery] = useState('')
+  const toggleGroup = (id: number) =>
+    setGroupInputs((prev) => (prev.some((g) => g.groupId === id)
+      ? prev.filter((g) => g.groupId !== id)
+      : [...prev, { groupId: id, participation: 'Whole' as const, partStudentCount: null }]))
+  const shownGroups = yearGroups
+    .filter((g) => !g.isArchived || groupInputs.some((x) => x.groupId === g.id))
+    .filter((g) => !groupQuery.trim() || g.displayName.toLowerCase().includes(groupQuery.trim().toLowerCase()))
+
+  // Room state — initialised from session
+  const [roomId, setRoomId] = useState<number | null>(session.roomId)
+  // Selected offering-staff IDs (these are OfferingStaff.Id, not StaffMember.Id)
+  const [staffIds, setStaffIds] = useState<number[]>(
+    session.staff.map((s) => s.offeringStaffId)
+  )
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState<unknown>(null)
+  const [rejected, setRejected] = useState<SchedulingIssue[]>([])
+  const [addingStaff, setAddingStaff] = useState(false)
+
+  // (offering is fetched via check endpoint - no direct access needed here)
+
+  // Build the draft at the *current* slot (no day/period change here — move is a separate action)
+  const draft = toDraft({ ...composition, groups: groupInputs }, { day: session.day, startPeriod: session.startPeriod }, roomId, staffIds)
+
+  // Live check
+  const check = useQuery({
+    queryKey: ['check', termId, session.id, draft],
+    queryFn: () => schedulingApi.check(termId, draft, session.id),
+    placeholderData: (prev) => prev,
+  })
+
+  const staffOptions: StaffOption[] = (check.data?.staffOptions ?? []).filter((s) => s.canTeachType)
+  const rooms = check.data?.availableRooms ?? []
+  const chosenRoomFree = roomId === null || rooms.some((r) => r.id === roomId)
+  const canSave =
+    !!check.data &&
+    check.data.isAllowed &&
+    (session.isOnline || roomId !== null) &&
+    chosenRoomFree &&
+    !check.isFetching &&
+    !saving
+
+  async function handleSave() {
+    setSaving(true)
+    setSaveError(null)
+    setRejected([])
+    try {
+      await schedulingApi.update(session.id, draft)
+      await Promise.all([
+        client.invalidateQueries({ queryKey: keys.timetable(termId) }),
+        client.invalidateQueries({ queryKey: keys.offerings(termId) }),
+        client.invalidateQueries({ queryKey: keys.staff }),
+        client.invalidateQueries({ queryKey: ['week', termId] }),
+        client.invalidateQueries({ queryKey: ['check', termId] }),
+      ])
+      onSaved()
+    } catch (error) {
+      if (error instanceof ApiError && error.issues.length) setRejected(error.issues)
+      else setSaveError(error)
+      await check.refetch()
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  // Toggling an offering-staff member on/off
+  function toggleStaff(offeringStaffId: number) {
+    setStaffIds((prev) =>
+      prev.includes(offeringStaffId)
+        ? prev.filter((x) => x !== offeringStaffId)
+        : [...prev, offeringStaffId]
+    )
+  }
+
+  return (
+    <div className="sdm-edit">
+      {/* Groups: assign (or change) who attends. Clashes for the chosen groups show in the validation list as you pick. */}
+      <section className="sdm-section">
+        <div className="sdm-section-label">
+          <Users size={12} /> Groups attending
+          {yearGroups.length > 0 && <span className="sdm-count" aria-live="polite">{groupInputs.length} selected</span>}
+        </div>
+        {groupInputs.length === 0 && (
+          <p className="sdm-note">
+            No groups yet: this is a whole-level session. Pick the groups that attend; this same session is updated (nothing is duplicated).
+          </p>
+        )}
+        {yearGroups.length === 0 ? (
+          <p className="sdm-note">There are no groups in this academic year yet. Add them under Academic structure.</p>
+        ) : (
+          <>
+            {yearGroups.length > 6 && (
+              <div className="sdm-search">
+                <Search size={14} aria-hidden="true" />
+                <input placeholder="Search groups…" value={groupQuery} onChange={(e) => setGroupQuery(e.target.value)} aria-label="Search groups" />
+                {groupQuery && (
+                  <button type="button" className="sdm-search-clear" aria-label="Clear search" onClick={() => setGroupQuery('')}>
+                    <X size={13} />
+                  </button>
+                )}
+              </div>
+            )}
+            <div className="sdm-picks" role="group" aria-label="Groups attending">
+              {shownGroups.map((g) => {
+                const on = groupInputs.some((x) => x.groupId === g.id)
+                const { lead, rest } = splitGroupName(g.displayName)
+                return (
+                  <button key={g.id} type="button" className={`sdm-pick ${on ? 'on' : ''}`} aria-pressed={on} title={g.displayName} onClick={() => toggleGroup(g.id)}>
+                    <span className="sdm-pick-check" aria-hidden="true">{on && <Check size={11} strokeWidth={3} />}</span>
+                    <span className="sdm-pick-name">
+                      <span className="sdm-pick-lead">{lead}</span>
+                      {rest && <span className="sdm-pick-rest">{rest}</span>}
+                    </span>
+                  </button>
+                )
+              })}
+              {shownGroups.length === 0 && <p className="sdm-note">No group matches &ldquo;{groupQuery.trim()}&rdquo;.</p>}
+            </div>
+          </>
+        )}
+      </section>
+
+      {/* Room */}
+      {!session.isOnline && (
+        <section className="sdm-section">
+          <div className="sdm-section-label"><DoorOpen size={12} /> Room</div>
+          {!check.data ? (
+            <p className="sdm-muted">Checking available rooms…</p>
+          ) : rooms.length === 0 ? (
+            <div className="sdm-issue conflict"><Ban size={13} /><span>No rooms free at this time.</span></div>
+          ) : (
+            <>
+              {groupRoomsByCategory(rooms).map(({ key, label, rooms: list }) => {
+                return (
+                  <div key={key} className="sdm-room-group" role="group" aria-label={`${label}, ${list.length} available`}>
+                    <span className="sdm-room-group-label">{label} <span className="room-count">{list.length}</span></span>
+                    <div className="sdm-room-grid">
+                      {list.map((r) => (
+                        <button
+                          key={r.id}
+                          className={`sdm-room-btn ${roomId === r.id ? 'selected' : ''}`}
+                          onClick={() => setRoomId(roomId === r.id ? null : r.id)}
+                        >
+                          {r.code}
+                          <small>{r.type}</small>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )
+              })}
+              {roomId !== null && !chosenRoomFree && (
+                <div className="sdm-issue warning">
+                  <TriangleAlert size={13} /><span>Previously selected room is no longer free.</span>
+                </div>
+              )}
+            </>
+          )}
+        </section>
+      )}
+
+      {/* Staff */}
+      <section className="sdm-section">
+        <div className="sdm-section-label"><UserRound size={12} /> Teaching staff</div>
+
+        {staffOptions.length === 0 && !addingStaff ? (
+          <p className="sdm-muted">No staff assigned to this course — saved as TBA.</p>
+        ) : (
+          <div className="sdm-staff-toggles">
+            {staffOptions.map((s) => {
+              const on = staffIds.includes(s.offeringStaffId)
+              const blocked = !on && (s.isBusy || !s.isActive)
+              return (
+                <button
+                  key={s.offeringStaffId}
+                  className={`sdm-staff-toggle ${on ? 'on' : ''} ${blocked ? 'blocked' : ''}`}
+                  disabled={blocked}
+                  title={s.isBusy ? 'Already teaching at this time' : !s.isActive ? 'Inactive' : undefined}
+                  onClick={() => toggleStaff(s.offeringStaffId)}
+                >
+                  <span className="sdm-staff-toggle-name">{s.fullName}</span>
+                  <span className="sdm-staff-toggle-role">
+                    {s.isBusy ? '⚠ busy' : !s.isActive ? 'inactive' : roleLabel(s.role)}
+                  </span>
+                  {on && <Check size={11} className="sdm-staff-toggle-check" />}
+                </button>
+              )
+            })}
+          </div>
+        )}
+
+        {/* Add any staff member to offering */}
+        {addingStaff ? (
+          <AddStaffToOffering
+            offeringId={session.offeringId}
+            termId={termId}
+            currentOfferingStaffIds={staffOptions.map((s) => s.staffId)}
+            sessionType={session.type}
+            onAdded={(newOfferingStaffId) => {
+              // Auto-select the newly added staff member
+              setStaffIds((prev) => [...prev, newOfferingStaffId])
+              setAddingStaff(false)
+            }}
+            onCancel={() => setAddingStaff(false)}
+          />
+        ) : (
+          <button className="sdm-add-staff-btn" onClick={() => setAddingStaff(true)}>
+            <UserPlus size={13} /> Add another staff member to this course
+          </button>
+        )}
+
+        <p className="sdm-muted" style={{ marginTop: 4 }}>Uncheck all to save as TBA.</p>
+      </section>
+
+      {/* Live conflict check */}
+      <section className="sdm-section">
+        <div className="sdm-section-label"><CircleAlert size={12} /> Validation</div>
+        {check.isFetching && <p className="sdm-muted">Checking…</p>}
+        {check.data && (
+          <div className="sdm-issues">
+            {check.data.issues.filter((i) => !(i.code === 'RoomRequired' && roomId === null)).length === 0 ? (
+              <div className="sdm-issue ok"><Check size={13} /><span>No conflicts. Ready to save.</span></div>
+            ) : (
+              check.data.issues
+                .filter((i) => !(i.code === 'RoomRequired' && roomId === null))
+                .map((iss, i) => <IssueRow key={i} issue={iss} />)
+            )}
+          </div>
+        )}
+        {!session.isOnline && roomId === null && check.data?.isAllowed && rooms.length > 0 && (
+          <div className="sdm-issue warning">
+            <DoorOpen size={13} /><span>Select a room to continue.</span>
+          </div>
+        )}
+      </section>
+
+      {/* Backend rejection errors */}
+      {(!!saveError || rejected.length > 0) && (
+        <div className="sdm-issues">
+          {!!saveError && (
+            <div className="sdm-issue conflict">
+              <CircleAlert size={13} />
+              <span>{saveError instanceof Error ? saveError.message : 'Something went wrong.'}</span>
+            </div>
+          )}
+          {rejected.map((iss, i) => <IssueRow key={i} issue={iss} />)}
+        </div>
+      )}
+
+      {/* Footer */}
+      <div className="sdm-edit-footer">
+        <button className="sdm-btn" onClick={onCancel}>Cancel</button>
+        <button className="sdm-btn sdm-btn-primary" disabled={!canSave} onClick={handleSave}>
+          <Check size={14} /> {saving ? 'Saving…' : 'Save changes'}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+// ─── Add staff to offering ────────────────────────────────────────────────────
+
+/**
+ * Lets the user pick ANY active staff member from the system list and add them to the
+ * offering. On success, returns the new OfferingStaff.Id so the caller can auto-select it.
+ *
+ * Backend: POST /api/offerings/{id}/staff  →  returns updated Offering with the new staff row.
+ * This satisfies R-CF-06: the staff is now on the offering and can be put in a SessionDraft.
+ */
+function AddStaffToOffering({
+  offeringId,
+  termId,
+  currentOfferingStaffIds,
+  sessionType,
+  onAdded,
+  onCancel,
+}: {
+  offeringId: number
+  termId: number
+  currentOfferingStaffIds: number[]     // StaffMember IDs already on the offering
+  sessionType: Session['type']
+  onAdded: (newOfferingStaffId: number) => void
+  onCancel: () => void
+}) {
+  const client = useQueryClient()
+  const { data: allStaff = [] } = useStaff()
+  const [search, setSearch] = useState('')
+  const [selectedId, setSelectedId] = useState<number | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => { inputRef.current?.focus() }, [])
+
+  // Filter to active staff not already on the offering, matching the search
+  const eligible = useMemo(() => {
+    const q = search.toLowerCase()
+    const typeFilter = (role: StaffRole) =>
+      sessionType === 'Lecture' ? role === 'Doctor' : true
+    return allStaff.filter(
+      (s) =>
+        s.isActive &&
+        !currentOfferingStaffIds.includes(s.id) &&
+        typeFilter(s.role) &&
+        (s.fullName.toLowerCase().includes(q) || (s.email ?? '').toLowerCase().includes(q))
+    )
+  }, [allStaff, currentOfferingStaffIds, search, sessionType])
+
+  async function handleAdd() {
+    if (!selectedId) return
+    setBusy(true)
+    setError(null)
+    try {
+      const updatedOffering = await offeringsApi.addStaff(offeringId, selectedId)
+      // Invalidate offerings + staff so parent check re-fires with new staffOptions
+      await Promise.all([
+        client.invalidateQueries({ queryKey: keys.offerings(termId) }),
+        client.invalidateQueries({ queryKey: ['check'] }),
+      ])
+      // Find the newly added OfferingStaff.Id from the response
+      const added = updatedOffering.staff.find(
+        (s) => s.staffId === selectedId && !currentOfferingStaffIds.includes(s.staffId)
+      )
+      if (added) onAdded(added.id)
+      else onCancel()   // rare edge case
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not add staff member.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="sdm-add-staff-panel">
+      <div className="sdm-add-staff-search">
+        <Search size={13} />
+        <input
+          ref={inputRef}
+          className="sdm-add-staff-input"
+          placeholder="Search by name or email…"
+          value={search}
+          onChange={(e) => { setSearch(e.target.value); setSelectedId(null) }}
+        />
+      </div>
+
+      <div className="sdm-add-staff-list">
+        {eligible.length === 0 ? (
+          <p className="sdm-muted" style={{ padding: '8px 0' }}>
+            {search ? 'No matches.' : 'All eligible staff are already on this course.'}
+          </p>
+        ) : (
+          eligible.slice(0, 8).map((s) => (
+            <button
+              key={s.id}
+              className={`sdm-add-staff-item ${selectedId === s.id ? 'selected' : ''}`}
+              onClick={() => setSelectedId(s.id)}
+            >
+              <span className="sdm-staff-name">{s.fullName}</span>
+              <span className="sdm-staff-toggle-role">{roleLabel(s.role)}</span>
+            </button>
+          ))
+        )}
+        {eligible.length > 8 && (
+          <p className="sdm-muted" style={{ fontSize: 11 }}>+{eligible.length - 8} more — refine your search</p>
+        )}
+      </div>
+
+      {error && <div className="sdm-issue conflict"><CircleAlert size={13} /><span>{error}</span></div>}
+
+      <div className="sdm-add-staff-footer">
+        <button className="sdm-btn sdm-btn-sm" onClick={onCancel}>Cancel</button>
+        <button
+          className="sdm-btn sdm-btn-sm sdm-btn-primary"
+          disabled={!selectedId || busy}
+          onClick={handleAdd}
+        >
+          <UserPlus size={12} /> {busy ? 'Adding…' : 'Add to course'}
+        </button>
+      </div>
+    </div>
+  )
+}

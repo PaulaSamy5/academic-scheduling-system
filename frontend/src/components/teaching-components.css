@@ -1,0 +1,80 @@
+/* Teaching components: the badges (catalogue, offering cards, setup dialog) and the checkbox cards (course form).
+   Each session type keeps its colour from the timetable (--lecture / --tutorial / --lab), so a badge here means the same thing there. */
+
+.tc-badges { display: inline-flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+.tc-badge {
+  --tc: var(--lecture);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 9px 0 8px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--tc) 30%, transparent);
+  background: color-mix(in srgb, var(--tc) 12%, transparent);
+  color: var(--tc);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+.tc-badge i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.tc-badge.tc-tutorial { --tc: var(--tutorial); }
+.tc-badge.tc-lab { --tc: var(--lab); }
+.tc-compact .tc-badge { height: 20px; padding: 0 7px; font-size: 10.5px; gap: 5px; }
+
+/* ── The picker: three equal cards ─────────────────────────── */
+.tc-picker { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.tc-option {
+  --tc: var(--lecture);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-2);
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s;
+}
+.tc-option.tc-tutorial { --tc: var(--tutorial); }
+.tc-option.tc-lab { --tc: var(--lab); }
+.tc-option:hover { border-color: var(--border-strong); background: color-mix(in srgb, var(--surface-2) 90%, var(--text)); }
+/* Selected: a restrained tint and border in the component's own colour, plus a filled check. */
+.tc-option.on { border-color: color-mix(in srgb, var(--tc) 55%, transparent); background: color-mix(in srgb, var(--tc) 9%, var(--surface-2)); }
+.tc-option.on:hover { background: color-mix(in srgb, var(--tc) 13%, var(--surface-2)); }
+.tc-option.locked { cursor: default; }
+/* The real checkbox stays in the page for keyboard and screen readers; the box in the card is the visible one. */
+.tc-option input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: inherit; }
+.tc-option:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tc-option-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tc-option-head strong { font-size: 14px; font-weight: 700; color: var(--text); line-height: 1.25; }
+.tc-option-box {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 50%;
+  color: var(--accent-text);
+  transition: background 0.12s, border-color 0.12s;
+}
+.tc-option.on .tc-option-box { background: var(--tc); border-color: var(--tc); }
+.tc-option-length { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.tc-option-length svg { color: var(--text-faint); flex-shrink: 0; }
+.tc-option-state { margin-top: auto; padding-top: 2px; font-size: 11px; font-weight: 600; letter-spacing: 0.02em; color: var(--text-faint); }
+.tc-option.on .tc-option-state { color: color-mix(in srgb, var(--tc) 80%, var(--text)); }
+
+/* Narrow screens: the cards stack, each one a compact row: name and length on the left, the check on the right. */
+@media (max-width: 560px) {
+  .tc-picker { grid-template-columns: 1fr; gap: 8px; }
+  .tc-option { display: grid; grid-template-columns: 1fr auto; column-gap: 12px; row-gap: 2px; align-items: center; padding: 11px 14px; }
+  .tc-option-head { display: contents; }
+  .tc-option-head strong { grid-column: 1; grid-row: 1; }
+  .tc-option-box { grid-column: 2; grid-row: 1 / span 2; }
+  .tc-option-length { grid-column: 1; grid-row: 2; }
+  .tc-option-state { display: none; }
+}

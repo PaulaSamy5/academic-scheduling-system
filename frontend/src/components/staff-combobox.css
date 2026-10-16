@@ -1,0 +1,45 @@
+/* Searchable staff picker (scb-*): one input, a list under it, the same field language as the rest of the app. */
+.scb { position: relative; min-width: 0; }
+.scb-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 6px 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text-faint);
+  transition: border-color 0.12s, box-shadow 0.12s;
+}
+.scb-field:hover { border-color: var(--text-faint); }
+.scb-field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 26%, transparent); }
+.scb-field input { flex: 1; min-width: 0; height: 100%; border: none; outline: none; background: none; color: var(--text); font: inherit; font-size: 13.5px; }
+.scb-field input::placeholder { color: var(--text-faint); }
+.scb.disabled .scb-field { opacity: 0.55; }
+.scb-toggle { display: grid; place-items: center; width: 28px; height: 28px; border: none; border-radius: 7px; background: none; color: var(--text-faint); cursor: pointer; }
+.scb-toggle:hover { background: var(--border); color: var(--text); }
+
+.scb-list {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 30;
+  max-height: 248px;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  box-shadow: var(--shadow-lg);
+}
+.scb-list li { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 7px 10px; border-radius: 8px; cursor: pointer; font-size: 13.5px; }
+.scb-list li.on { background: var(--accent-soft); }
+.scb-list .scb-empty { cursor: default; color: var(--text-muted); font-size: 12.5px; justify-content: center; padding: 12px; }
+.scb-avatar { display: grid; place-items: center; width: 26px; height: 26px; flex-shrink: 0; border-radius: 50%; background: var(--surface-2); border: 1px solid var(--border); color: var(--accent); font-size: 10.5px; font-weight: 700; }
+.scb-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--text); }
+.scb-email { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text-faint); }
+.scb-tag { flex-shrink: 0; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface-2); font-size: 10.5px; font-weight: 600; color: var(--text-muted); }

@@ -1,0 +1,74 @@
+/* Card details panel (cdp-*): inspect and edit a "To schedule" card before placing it. */
+.cdp-overlay {
+  position: fixed; inset: 0; z-index: 70; display: flex; align-items: center; justify-content: center; padding: 20px;
+  background: rgba(8, 10, 16, 0.6); backdrop-filter: blur(4px); animation: cdpFade 0.14s ease;
+}
+.cdp-panel {
+  width: min(500px, 100%); max-height: calc(100vh - 40px); display: flex; flex-direction: column;
+  background: var(--surface); border: 1px solid var(--border); border-top: 3px solid var(--type);
+  border-radius: 16px; box-shadow: 0 28px 70px rgba(0, 0, 0, 0.55); animation: cdpPop 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes cdpFade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes cdpPop { from { opacity: 0; transform: translateY(10px) scale(0.97); } to { opacity: 1; transform: none; } }
+
+.cdp-head { display: flex; align-items: center; gap: 12px; padding: 18px 20px 12px; }
+.cdp-icon { flex-shrink: 0; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 11px; color: var(--type); background: color-mix(in srgb, var(--type) 14%, transparent); }
+.cdp-title-wrap { min-width: 0; flex: 1; }
+.cdp-title { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -0.01em; display: flex; align-items: center; gap: 8px; }
+.cdp-pill { font-size: 10px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; padding: 2px 8px; border-radius: 999px; color: var(--type); background: color-mix(in srgb, var(--type) 14%, transparent); border: 1px solid color-mix(in srgb, var(--type) 28%, transparent); }
+.cdp-sub { margin: 2px 0 0; font-size: 13px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cdp-close { width: 30px; height: 30px; display: grid; place-items: center; border: none; border-radius: 50%; background: none; color: var(--text-faint); cursor: pointer; }
+.cdp-close:hover { background: var(--surface-2); color: var(--text); }
+
+.cdp-body { overflow-y: auto; padding: 0 20px 14px; display: flex; flex-direction: column; gap: 14px; }
+.cdp-status { font-size: 12.5px; font-weight: 600; color: var(--text); }
+.cdp-muted { font-weight: 400; color: var(--text-muted); }
+
+.cdp-section { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); }
+.cdp-label { display: flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-faint); }
+.cdp-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cdp-select { width: auto; min-width: 180px; }
+.cdp-fixed { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.cdp-fixed strong { font-size: 15px; }
+.cdp-fixed span { color: var(--text-muted); font-size: 12px; }
+.cdp-hint { margin: 0; font-size: 11.5px; line-height: 1.45; color: var(--text-faint); display: flex; gap: 5px; align-items: flex-start; }
+.cdp-note, .cdp-warn, .cdp-error { margin: 0; display: flex; gap: 6px; align-items: flex-start; padding: 7px 9px; border-radius: 8px; font-size: 12px; line-height: 1.45; }
+.cdp-note svg, .cdp-warn svg, .cdp-error svg { flex-shrink: 0; margin-top: 2px; }
+.cdp-note { color: var(--text-muted); background: var(--surface); border: 1px solid var(--border); }
+.cdp-warn { color: var(--warn); background: var(--warn-soft); }
+.cdp-error { color: var(--bad); background: var(--bad-soft); }
+.cdp-ok { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; color: var(--ok); }
+
+/* where the staff choice comes from: offering default, this session only, or nobody */
+.cdp-source { margin-left: auto; text-transform: none; letter-spacing: 0; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text-muted); }
+.cdp-source.offering { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 35%, transparent); background: color-mix(in srgb, var(--ok) 10%, transparent); }
+.cdp-source.session { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); background: var(--accent-soft); }
+.cdp-source.none { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, transparent); background: var(--warn-soft); }
+
+.cdp-search { display: flex; align-items: center; gap: 7px; padding: 0 10px; height: 32px; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text-faint); }
+.cdp-search input { flex: 1; min-width: 0; border: none; outline: none; background: none; color: var(--text); font-size: 13px; }
+.cdp-search:focus-within { border-color: var(--accent); }
+.cdp-list { display: flex; flex-direction: column; gap: 4px; max-height: 168px; overflow-y: auto; }
+.cdp-person { display: flex; align-items: center; gap: 9px; width: 100%; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 13px; text-align: left; cursor: pointer; transition: border-color 0.12s, background 0.12s; }
+.cdp-person:hover { border-color: var(--border-strong); }
+.cdp-person.on { border-color: var(--accent); background: var(--accent-soft); }
+.cdp-check { flex-shrink: 0; width: 18px; height: 18px; display: grid; place-items: center; border-radius: 5px; border: 1px solid var(--border-strong); color: var(--accent-text, #fff); }
+.cdp-person.on .cdp-check { background: var(--accent); border-color: var(--accent); }
+.cdp-person-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cdp-tag { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 999px; color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
+.cdp-link { align-self: flex-start; background: none; border: none; padding: 0; color: var(--accent); font-size: 12px; cursor: pointer; text-decoration: underline; }
+.cdp-add { border-top: 1px dashed var(--border); padding-top: 8px; display: flex; flex-direction: column; gap: 8px; }
+.cdp-add summary { cursor: pointer; font-size: 12px; font-weight: 600; color: var(--accent); display: flex; align-items: center; gap: 6px; list-style: none; }
+.cdp-add[open] > summary { margin-bottom: 8px; }
+.cdp-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 9px 11px; border-radius: 9px; font-size: 12px; line-height: 1.45; color: var(--text); background: var(--warn-soft); border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); }
+.cdp-confirm > span { flex: 1 1 220px; }
+
+.cdp-foot { display: flex; align-items: center; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--border); background: var(--surface-2); border-radius: 0 0 16px 16px; }
+.cdp-foot-hint { flex: 1; font-size: 11.5px; color: var(--text-faint); }
+.cdp-btn { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); }
+.cdp-btn:hover:not(:disabled) { background: var(--border); }
+.cdp-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.cdp-btn:focus-visible, .cdp-person:focus-visible, .cdp-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cdp-btn-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text, #fff); }
+.cdp-btn-primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 85%, white); }
+@media (max-width: 480px) { .cdp-foot { flex-wrap: wrap; } .cdp-foot-hint { flex-basis: 100%; } }
