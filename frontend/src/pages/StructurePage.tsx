@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { Archive, Folder, GraduationCap, Layers, Network, Pencil, Plus, Trash, Users } from 'lucide-react'
 import { api } from '../api/client'
 import { keys, useApiMutation, useGroups, usePrograms, useSections } from '../api/hooks'
@@ -144,18 +145,61 @@ function ConfirmDeleteSpecializationDialog({ specialization, onClose }: { specia
   )
 }
 
-/** The real scheduling relationship (SessionGroup) is what the backend checks — this just surfaces its answer. */
+interface GroupImpact { sessionsDeleted: number; sessionsKept: number; terms: { termLabel: string; sessionsDeleted: number; sessionsKept: number }[] }
+
+/** A group that is on the timetable can still be deleted from here, but only after seeing exactly what goes with it and ticking a box:
+ *  sessions that only this group is in are deleted from the timetable, shared sessions just lose the group. The backend refuses unless
+ *  the request says so explicitly, and does it all in one locked transaction. */
 function ConfirmDeleteGroupDialog({ group, yearId, onClose }: { group: Group; yearId: number; onClose: () => void }) {
-  const remove = useApiMutation(() => api.del(`/api/groups/${group.id}`), [keys.groups(yearId), keys.sections(yearId)])
+  const onTimetable = group.sessionCount > 0
+  const [understood, setUnderstood] = useState(false)
+  const impact = useQuery({
+    queryKey: ['group-impact', group.id],
+    queryFn: () => api.get<GroupImpact>(`/api/groups/${group.id}/timetable-impact`),
+    enabled: onTimetable,
+    gcTime: 0,
+  })
+  const remove = useApiMutation(
+    () => api.del(`/api/groups/${group.id}${onTimetable ? '?removeFromTimetable=true' : ''}`),
+    [keys.groups(yearId), keys.sections(yearId), ['timetable'], ['offerings']],
+  )
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+  const ready = !onTimetable || (impact.isSuccess && understood)
   return (
-    <ConfirmDeleteDialog
+    <Modal
       title={`Delete ${group.name}?`}
-      message="This can't be undone."
-      error={remove.error}
-      isPending={remove.isPending}
-      onConfirm={() => remove.mutate(undefined, { onSuccess: onClose })}
       onClose={onClose}
-    />
+      footer={<>
+        <button className="btn" onClick={onClose}>Cancel</button>
+        <button className="btn btn-danger" disabled={!ready || remove.isPending} onClick={() => remove.mutate(undefined, { onSuccess: onClose })}>
+          {onTimetable ? 'Delete group and remove from timetable' : 'Delete'}
+        </button>
+      </>}
+    >
+      <ErrorNotice error={remove.error ?? impact.error} />
+      {!onTimetable && <p>This can't be undone.</p>}
+      {onTimetable && impact.isLoading && <p className="faint">Checking the timetable…</p>}
+      {onTimetable && impact.data && (
+        <>
+          <div className="notice notice-warn">
+            <span>
+              This group is on the timetable. Deleting it removes it from there too.
+            </span>
+          </div>
+          <ul className="impact-list">
+            {impact.data.sessionsDeleted > 0 && <li><strong>{plural(impact.data.sessionsDeleted, 'session', 'sessions')}</strong> that only this group is in will be <strong>deleted</strong> from the timetable (their cards go back to “To schedule”).</li>}
+            {impact.data.sessionsKept > 0 && <li><strong>{plural(impact.data.sessionsKept, 'shared session', 'shared sessions')}</strong> stay on the timetable and just lose this group.</li>}
+            {impact.data.terms.map((t) => (
+              <li key={t.termLabel} className="faint">{t.termLabel}: {t.sessionsDeleted} deleted, {t.sessionsKept} kept</li>
+            ))}
+          </ul>
+          <label className="check-row">
+            <input type="checkbox" checked={understood} onChange={(e) => setUnderstood(e.target.checked)} />
+            <span>I understand this can't be undone.</span>
+          </label>
+        </>
+      )}
+    </Modal>
   )
 }
 

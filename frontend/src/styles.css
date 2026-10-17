@@ -215,6 +215,10 @@ a { color: var(--accent); }
 .notice svg { flex: none; margin-top: 1px; }
 .notice-bad { background: var(--bad-soft); color: var(--bad); }
 .notice-warn { background: var(--warn-soft); color: var(--warn); }
+.impact-list { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; line-height: 1.45; }
+.impact-list .faint { font-size: 12.5px; list-style: none; margin-left: -4px; }
+.check-row { display: flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 500; }
+.check-row input { width: 16px; height: 16px; accent-color: var(--accent); }
 .notice-info { background: var(--info-soft); color: var(--info); }
 .notice-ok { background: var(--ok-soft); color: var(--ok); }
 .notice .rule { opacity: 0.7; font-size: 11px; margin-left: 6px; }
