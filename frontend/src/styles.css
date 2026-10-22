@@ -322,6 +322,8 @@ a { color: var(--accent); }
 .modal-head { display: flex; align-items: flex-start; gap: 12px; padding: 16px 18px 12px; border-bottom: 1px solid var(--border); }
 .modal-body { padding: 16px 18px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
 .modal-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--border); }
+.modal-discard { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; padding: 10px 18px; border-top: 1px solid var(--border); background: var(--bad-soft); font-size: 13px; }
+.modal-discard-actions { display: flex; gap: 8px; }
 
 /* ── Bulk import modal UI ────────────────────────────── */
 .upload-dropzone {

@@ -382,6 +382,7 @@ function StaffImportModal({ onClose }: { onClose: () => void }) {
             : 'Upload Doctors and Teaching Assistants at once using a clean Excel template.'
       }
       onClose={onClose}
+      busy={isBusy}
       wide={phase !== 'select'}
       footer={
         phase === 'result' ? (

@@ -46,7 +46,7 @@ public sealed class CourseStaffController(SchedulingDbContext db) : ControllerBa
     public async Task<IReadOnlyList<YearStaffDto>> Save(int courseId, int yearId, SaveYearStaffRequest request, CancellationToken ct)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        var rows = await SaveYearAsync(courseId, yearId, request, ct);
+        var (_, rows) = await SaveYearAsync(courseId, yearId, request, ct);
         await tx.CommitAsync(ct);
         return Order(rows).Select(ToDto).ToList();
     }
@@ -66,11 +66,11 @@ public sealed class CourseStaffController(SchedulingDbContext db) : ControllerBa
         }
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        var rows = await SaveYearAsync(courseId, yearId, request, ct);
+        var (course, rows) = await SaveYearAsync(courseId, yearId, request, ct);
 
+        // The rows just saved, in this transaction, are the year's staff: they are not read from the database again.
         await db.LockTermAsync(termId, ct);
-        var course = await db.Courses.AsNoTracking().FirstAsync(c => c.Id == courseId, ct);
-        var yearStaff = await YearStaffSync.LoadAsync(db, courseId, yearId, ct);
+        var yearStaff = rows;
         var offerings = await db.Offerings.Include(o => o.Staff).ThenInclude(s => s.StaffMember)
             .Where(o => o.CourseId == courseId && o.TermId == termId).ToListAsync(ct);
         var reports = new List<OfferingSyncDto>();
@@ -95,8 +95,8 @@ public sealed class CourseStaffController(SchedulingDbContext db) : ControllerBa
 
     private static string TermLabel(Term t) => $"{t.Type} {t.AcademicYear.Label}";
 
-    /// <summary>Validates and writes one course's yearly staff. The caller owns the transaction.</summary>
-    private async Task<List<CourseYearStaff>> SaveYearAsync(int courseId, int yearId, SaveYearStaffRequest request, CancellationToken ct)
+    /// <summary>Validates and writes one course's yearly staff, and returns the course and the saved rows (each with its person loaded). The caller owns the transaction.</summary>
+    private async Task<(Course Course, List<CourseYearStaff> Rows)> SaveYearAsync(int courseId, int yearId, SaveYearStaffRequest request, CancellationToken ct)
     {
         var course = await db.Courses.FirstOrDefaultAsync(c => c.Id == courseId, ct) ?? throw BusinessRuleException.NotFound("Course");
         if (!await db.AcademicYears.AnyAsync(y => y.Id == yearId, ct))
@@ -110,9 +110,10 @@ public sealed class CourseStaffController(SchedulingDbContext db) : ControllerBa
             throw new BusinessRuleException("A person can be listed only once for a course. Give them every component they teach in one entry.");
         }
 
-        var current = await db.CourseYearStaff.AsNoTracking().Where(x => x.CourseId == courseId && x.AcademicYearId == yearId).ToListAsync(ct);
+        // Loaded once and handed on to ReconcileAsync, which writes to these same rows: each database round trip counts when the database is remote.
+        var current = await db.CourseYearStaff.Include(x => x.StaffMember).Where(x => x.CourseId == courseId && x.AcademicYearId == yearId).ToListAsync(ct);
         var wantedIds = wanted.Select(w => w.StaffId).ToList();
-        var members = await db.Staff.AsNoTracking().Where(s => wantedIds.Contains(s.Id)).ToDictionaryAsync(s => s.Id, ct);
+        var members = await db.Staff.Where(s => wantedIds.Contains(s.Id)).ToDictionaryAsync(s => s.Id, ct);
 
         var built = new List<AssignedPerson>();
         foreach (var w in wanted)
@@ -135,46 +136,49 @@ public sealed class CourseStaffController(SchedulingDbContext db) : ControllerBa
                 throw new BusinessRuleException($"{member.FullName}: {error}");
             }
 
+            if (w.IsPrimaryDoctor == true && role != StaffRole.Doctor)
+            {
+                throw new BusinessRuleException($"{member.FullName}: only a Doctor can be the Primary Doctor.");
+            }
+
             built.Add(new AssignedPerson(member.Id, role, member.CurrentRole, role == StaffRole.Doctor && w.IsPrimaryDoctor == true, components, member.IsActive));
         }
 
-        // R-STF-09: with Doctors there is exactly one Primary. None chosen means the first Doctor; two chosen is a mistake.
-        var doctors = built.Where(b => b.Role == StaffRole.Doctor).ToList();
-        if (doctors.Count(d => d.IsPrimary) > 1)
+        // R-STF-09: a Primary Doctor is optional. Several Doctors with none chosen is a valid state and is saved as it is (nobody is
+        // picked for the person); two chosen is a mistake.
+        if (built.Count(b => b.Role == StaffRole.Doctor && b.IsPrimary) > 1)
         {
             throw new BusinessRuleException("Only one Doctor can be the Primary Doctor.");
         }
 
-        if (doctors.Count > 0 && !doctors.Any(d => d.IsPrimary))
-        {
-            var first = built.FindIndex(b => b.Role == StaffRole.Doctor);
-            built[first] = built[first] with { IsPrimary = true };
-        }
-
-        return await ReconcileAsync(courseId, yearId, built, ct);
+        return (course, await ReconcileAsync(courseId, yearId, built, ct, current, members));
     }
 
     /// <summary>
     /// Makes the course's saved yearly staff for that year exactly <paramref name="wanted"/>, in place: rows that stay keep their
-    /// identity. The one-primary unique index needs the old primary released before a new one is set. The caller owns the transaction.
+    /// identity. The one-primary unique index needs the old primary released before a new one is set, so a row is released only when
+    /// it stops being the primary; a primary who stays primary is not written twice. <paramref name="loaded"/> and
+    /// <paramref name="loadedMembers"/> are what the caller already read (tracked), so they are not read again. The caller owns the transaction.
     /// </summary>
-    private async Task<List<CourseYearStaff>> ReconcileAsync(int courseId, int yearId, IReadOnlyList<AssignedPerson> wanted, CancellationToken ct)
+    private async Task<List<CourseYearStaff>> ReconcileAsync(
+        int courseId, int yearId, IReadOnlyList<AssignedPerson> wanted, CancellationToken ct,
+        List<CourseYearStaff>? loaded = null, Dictionary<int, StaffMember>? loadedMembers = null)
     {
-        var current = await db.CourseYearStaff.Include(x => x.StaffMember).Where(x => x.CourseId == courseId && x.AcademicYearId == yearId).ToListAsync(ct);
+        var current = loaded ?? await db.CourseYearStaff.Include(x => x.StaffMember).Where(x => x.CourseId == courseId && x.AcademicYearId == yearId).ToListAsync(ct);
         var ids = wanted.Select(w => w.StaffId).ToList();
-        var members = await db.Staff.Where(s => ids.Contains(s.Id)).ToDictionaryAsync(s => s.Id, ct);
+        var members = loadedMembers ?? await db.Staff.Where(s => ids.Contains(s.Id)).ToDictionaryAsync(s => s.Id, ct);
 
         foreach (var row in current.Where(c => wanted.All(w => w.StaffId != c.StaffMemberId)))
         {
             db.CourseYearStaff.Remove(row);
         }
 
-        foreach (var row in current)
+        foreach (var row in current.Where(c => c.IsPrimaryDoctor && !wanted.Any(w => w.StaffId == c.StaffMemberId && w.IsPrimary)))
         {
             row.IsPrimaryDoctor = false;
         }
 
-        await db.SaveChangesAsync(ct);
+        await db.SaveChangesAsync(ct);   // does nothing, and costs no round trip, when nothing was released or removed
 
         foreach (var w in wanted)
         {
@@ -247,12 +251,6 @@ public sealed class CourseStaffController(SchedulingDbContext db) : ControllerBa
             {
                 left.Add(new LeftOutDto(e.Course.Id, e.Course.Code, "Everyone found is inactive."));
                 continue;
-            }
-
-            if (people.Any(p => p.Role == StaffRole.Doctor) && !people.Any(p => p.IsPrimary))
-            {
-                var first = people.FindIndex(p => p.Role == StaffRole.Doctor);
-                people[first] = people[first] with { IsPrimary = true };
             }
 
             await using var tx = await db.Database.BeginTransactionAsync(ct);

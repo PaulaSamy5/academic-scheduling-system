@@ -91,13 +91,7 @@ public static class StaffCopyRules
             keep.Add(s with { Role = role, Components = comps, IsPrimary = s.IsPrimary && role == StaffRole.Doctor });
         }
 
-        // A primary that was skipped leaves the first remaining Doctor in charge.
-        if (keep.Any(k => k.Role == StaffRole.Doctor) && !keep.Any(k => k.IsPrimary))
-        {
-            var first = keep.FindIndex(k => k.Role == StaffRole.Doctor);
-            keep[first] = keep[first] with { IsPrimary = true };
-        }
-
+        // A primary that was skipped is not replaced by another Doctor: the primary is optional, and nobody is chosen for the person.
         if (keep.Count == 0)
         {
             return new CopyPlan(CopyStatus.Skipped, null, keep, skipped, [], [], target.People, null, null, null);

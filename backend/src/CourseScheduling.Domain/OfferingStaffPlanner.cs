@@ -27,8 +27,9 @@ public sealed record OfferingStaffPlan(
 ///
 /// Only missing people are added. Nobody is removed, and nobody already there is changed (a difference is reported). An inactive
 /// person is never added (R-STF-14). A TA only gets components the course has now: a component the course no longer has is left out,
-/// and a TA with none left is skipped and reported, never added on a guess or with every component the course has. An offering with
-/// Doctors has exactly one primary (R-STF-09), and an existing primary is never displaced.
+/// and a TA with none left is skipped and reported, never added on a guess or with every component the course has. The primary Doctor
+/// is optional (R-STF-09): one is added as primary only when the wanted list marks it and the offering has none, and no Doctor is
+/// ever made primary on the system's own initiative. An existing primary is never displaced.
 /// </summary>
 public static class OfferingStaffPlanner
 {
@@ -41,7 +42,6 @@ public static class OfferingStaffPlanner
         var differs = new List<PlannedDifference>();
         var skipped = new List<PlannedSkip>();
         var primarySeen = present.Any(p => p.IsPrimary);
-        var offeringHasDoctors = present.Any(p => p.Role == StaffRole.Doctor);
 
         foreach (var w in wanted.OrderByDescending(x => x.IsPrimary).ThenBy(x => x.Role).ThenBy(x => x.FullName, StringComparer.Ordinal))
         {
@@ -86,16 +86,6 @@ public static class OfferingStaffPlanner
             var makePrimary = role == StaffRole.Doctor && w.IsPrimary && !primarySeen;
             primarySeen |= makePrimary;
             toAdd.Add(new PlannedAdd(w.StaffId, w.FullName, role, makePrimary, components));
-        }
-
-        // R-STF-09: an offering with Doctors has exactly one Primary. If it had none and the primary is not among the new Doctors, the first new Doctor is.
-        if (!primarySeen && !offeringHasDoctors)
-        {
-            var first = toAdd.FindIndex(a => a.Role == StaffRole.Doctor);
-            if (first >= 0)
-            {
-                toAdd[first] = toAdd[first] with { IsPrimary = true };
-            }
         }
 
         return new OfferingStaffPlan(toAdd, already, differs, skipped);

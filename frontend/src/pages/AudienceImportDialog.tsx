@@ -102,7 +102,7 @@ export default function AudienceImportDialog({ initialTermId, onClose }: { initi
   )
 
   return (
-    <Modal title="Import courses & audiences from Excel" subtitle={term ? `Into ${term.label}` : undefined} onClose={onClose} footer={footer} wide>
+    <Modal title="Import courses & audiences from Excel" subtitle={term ? `Into ${term.label}` : undefined} onClose={onClose} busy={previewMutation.isPending || commit.isPending} footer={footer} wide>
       <ErrorNotice error={previewMutation.error ?? commit.error} />
 
       {result ? (

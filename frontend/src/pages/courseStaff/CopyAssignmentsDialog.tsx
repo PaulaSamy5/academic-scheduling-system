@@ -122,6 +122,7 @@ export default function CopyAssignmentsDialog({ years, defaultTargetId, onClose 
       title={<span className="cd-title"><span className="cd-title-icon" aria-hidden="true"><Copy size={18} /></span><span className="cd-title-text">Copy staff assignments</span></span>}
       subtitle="Compare two academic years' Doctors and TAs, choose how to copy, and see exactly what each course ends up with."
       onClose={onClose}
+      busy={copy.isPending}
       footer={result
         ? <button className="btn btn-primary" onClick={onClose}>Done</button>
         : <>

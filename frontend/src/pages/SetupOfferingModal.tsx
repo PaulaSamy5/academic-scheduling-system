@@ -93,7 +93,6 @@ export default function SetupOfferingModal({ offering, term, onClose }: Props) {
       {/* ── Main modal ─────────────────────────────────────────────────── */}
       <div
         className="som-overlay"
-        onMouseDown={(e) => e.target === e.currentTarget && onClose()}
       >
         <div className="som-panel" role="dialog" aria-modal="true">
           {/* Header */}
@@ -528,7 +527,11 @@ function TeachingTeamSection({
   const { data: staff = [] } = useStaff()
 
   const addStaff = useApiMutation((staffId: number) => api.post(`/api/offerings/${offering.id}/staff`, { staffId }), invalidate)
-  const makePrimary = useApiMutation((id: number) => api.put(`/api/offerings/${offering.id}/staff/${id}/primary`), invalidate)
+  // The primary Doctor is optional (R-STF-09): the star chooses one, and pressing it again on the primary clears it.
+  const makePrimary = useApiMutation(
+    ({ id, clear }: { id: number; clear: boolean }) => (clear ? api.del(`/api/offerings/${offering.id}/staff/${id}/primary`) : api.put(`/api/offerings/${offering.id}/staff/${id}/primary`)),
+    invalidate,
+  )
   const removeStaff = useApiMutation((id: number) => api.del(`/api/offerings/${offering.id}/staff/${id}`), invalidate)
   // What a TA teaches here (R-STF-18): it decides whose name a Tutorial or Lab card starts with.
   const setComponents = useApiMutation(({ id, components }: { id: number; components: SessionType[] }) => api.put(`/api/offerings/${offering.id}/staff/${id}/components`, { components }), invalidate)
@@ -559,7 +562,7 @@ function TeachingTeamSection({
         showPrimary
         assignable={assignable.filter((s) => s.role === 'Doctor')}
         addPending={addStaff.isPending}
-        onMakePrimary={(id) => makePrimary.mutate(id)}
+        onMakePrimary={(id) => makePrimary.mutate({ id, clear: doctors.some((d) => d.id === id && d.isPrimaryDoctor) })}
         onRemove={(id) => removeStaff.mutate(id)}
         onAdd={(id) => addStaff.mutate(id)}
       />
@@ -633,9 +636,9 @@ function StaffGroup({
                   {showPrimary && (
                     <button
                       className={`som-star-btn ${s.isPrimaryDoctor ? 'active' : ''}`}
-                      title={s.isPrimaryDoctor ? 'Primary Doctor' : 'Make Primary Doctor'}
-                      aria-label={s.isPrimaryDoctor ? 'Primary Doctor' : `Make ${s.fullName} Primary Doctor`}
-                      disabled={s.isPrimaryDoctor}
+                      title={s.isPrimaryDoctor ? 'Primary Doctor. Press to clear.' : 'Make Primary Doctor (optional)'}
+                      aria-label={s.isPrimaryDoctor ? `${s.fullName} is the Primary Doctor. Press to clear` : `Make ${s.fullName} Primary Doctor`}
+                      aria-pressed={s.isPrimaryDoctor}
                       onClick={() => onMakePrimary?.(s.id)}
                     >
                       <Star size={13} fill={s.isPrimaryDoctor ? 'currentColor' : 'none'} />

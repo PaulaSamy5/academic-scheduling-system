@@ -62,7 +62,7 @@ export default function CourseDeleteDialog({ course, onClose }: { course: Course
   const sessions = sum((o) => o.sessions)
 
   return (
-    <div className="sod-overlay" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
+    <div className="sod-overlay">
       <div className="sod-panel" role="alertdialog" aria-modal="true" aria-labelledby="cdd-title">
         <div className="sod-head">
           <div className="sod-icon"><Trash2 size={22} /></div>

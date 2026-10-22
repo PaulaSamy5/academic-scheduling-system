@@ -6,6 +6,7 @@ import { COMPONENT_LABEL, typesOffered, type Course, type CourseYearStaff, type 
 import StaffCombobox, { initialsOf } from '../../components/StaffCombobox'
 import { ErrorNotice, Modal } from '../../components/ui'
 import { chooseComponent, excludedComponents, needingDecision, partlyExcluded, supportedComponents, toSavePayload } from './staffComponents'
+import { addDoctorEntry, hasNoPrimary, removeDoctorEntry, togglePrimary } from './primaryDoctor'
 import { summariseSave } from './reuseTerms'
 import './course-staff.css'
 
@@ -52,7 +53,10 @@ export default function CourseStaffDialog({ course, year, term, record, onClose 
 
   // People the existing records identify but do not settle (never guessed): shown until the person decides what they teach.
   const pendingLeft = (record?.pending ?? []).filter((p) => !taken.has(p.staffId))
-  const needsPrimary = doctors.length > 0 && !doctors.some((d) => d.isPrimary)
+  // The primary Doctor is optional. The one thing left to settle is when the existing records name different primaries.
+  const primaryConflict = !!record?.primaryCandidates && !doctors.some((d) => d.isPrimary)
+  // Who was primary before they were removed here: "no primary chosen" and "the primary was taken off" are different things to say.
+  const [removedPrimary, setRemovedPrimary] = useState<string | null>(null)
 
   // A TA can be saved with a component the course no longer has. It is never sent (the server would refuse it) and never dropped
   // quietly: a person who keeps another component gets a warning, and a person left with nothing must be given one (or removed).
@@ -64,14 +68,18 @@ export default function CourseStaffDialog({ course, year, term, record, onClose 
   const addDoctor = (id: number) => {
     const s = allStaff.find((x) => x.id === id)
     if (!s) return
-    setEntries((prev) => [...prev, { staffId: s.id, fullName: s.fullName, email: s.email, role: s.role, isActive: s.isActive, isPrimary: !prev.some((e) => e.role === 'Doctor'), components: ['Lecture'] }])
+    // A Doctor is never made primary for the person, not even the first one: only the star does that.
+    setEntries((prev) => addDoctorEntry(prev, { staffId: s.id, fullName: s.fullName, email: s.email, role: s.role, isActive: s.isActive, isPrimary: false, components: ['Lecture'] }))
   }
-  const removeDoctor = (staffId: number) => setEntries((prev) => {
-    const next = prev.filter((e) => e.staffId !== staffId)
-    const docs = next.filter((e) => e.role === 'Doctor')
-    return docs.length > 0 && !docs.some((d) => d.isPrimary) ? next.map((e) => (e.staffId === docs[0].staffId ? { ...e, isPrimary: true } : e)) : next
-  })
-  const makePrimary = (staffId: number) => setEntries((prev) => prev.map((e) => (e.role === 'Doctor' ? { ...e, isPrimary: e.staffId === staffId } : e)))
+  const removeDoctor = (staffId: number) => {
+    const { entries: next, removedPrimary: gone } = removeDoctorEntry(entries, staffId)
+    setEntries(next)
+    if (gone) setRemovedPrimary(gone.fullName)
+  }
+  const makePrimary = (staffId: number) => {
+    setEntries((prev) => togglePrimary(prev, staffId))
+    setRemovedPrimary(null)
+  }
   const addTa = (id: number, type: SessionType) => {
     const s = allStaff.find((x) => x.id === id)
     if (!s) return
@@ -100,6 +108,8 @@ export default function CourseStaffDialog({ course, year, term, record, onClose 
     },
     [keys.yearStaff(year.id), ['offerings'], ['timetable'], ['staff-reuse']],
     (saved) => setResult(saved),
+    // The confirmation is built from the save's own response, so it does not wait for the lists behind the dialog to reload.
+    { refreshInBackground: true },
   )
 
   const doSave = async () => {
@@ -149,9 +159,11 @@ export default function CourseStaffDialog({ course, year, term, record, onClose 
       title={<span className="cd-title"><span className="cd-title-icon" aria-hidden="true"><UsersRound size={18} /></span><span className="cd-title-text">Assign staff <strong>{course.code}</strong></span></span>}
       subtitle={`${course.name} · ${year.label}`}
       onClose={onClose}
+      dirty={changed || excluded.length > 0}
+      busy={save.isPending}
       footer={<>
         <button className="btn" onClick={onClose}>Cancel</button>
-        <button className="btn btn-primary" disabled={!dirty || needsPrimary || undecided.length > 0 || save.isPending} onClick={() => void doSave().catch(() => undefined)}>
+        <button className="btn btn-primary" disabled={!dirty || undecided.length > 0 || save.isPending} onClick={() => void doSave().catch(() => undefined)}>
           <Check size={15} aria-hidden="true" /> {save.isPending ? 'Saving…' : 'Save'}
         </button>
       </>}
@@ -172,9 +184,9 @@ export default function CourseStaffDialog({ course, year, term, record, onClose 
         </div>
       )}
 
-      {(pendingLeft.length > 0 || needsPrimary || undecided.length > 0) && (
+      {(pendingLeft.length > 0 || primaryConflict || undecided.length > 0) && (
         <section className="cs-section cs-review" aria-label="Needs your review">
-          <h3 className="cd-section-label">Needs your review <span className="cs-badge cs-badge-warn">{pendingLeft.length + undecided.length + (needsPrimary ? 1 : 0)}</span></h3>
+          <h3 className="cd-section-label">Needs your review <span className="cs-badge cs-badge-warn">{pendingLeft.length + undecided.length + (primaryConflict ? 1 : 0)}</span></h3>
           <p className="cs-hint">The existing records do not settle these, so nothing was guessed. Decide each one; a person you leave out is not added to {year.label}'s staff.</p>
           {undecided.map((u) => (
             <div key={`undecided-${u.staffId}`} className="cs-pending" role="group" aria-label={`${u.fullName} has no component on this course`}>
@@ -189,9 +201,9 @@ export default function CourseStaffDialog({ course, year, term, record, onClose 
               </span>
             </div>
           ))}
-          {needsPrimary && (
+          {primaryConflict && (
             <div className="cs-pending">
-              <span className="cs-who"><strong>Primary Doctor</strong><small>{record?.primaryReason ?? 'Choose which Doctor is primary.'} Press the star next to a Doctor below.</small></span>
+              <span className="cs-who"><strong>Primary Doctor</strong><small>{record?.primaryReason ?? 'The records name different primary Doctors.'} Press the star next to a Doctor below to choose one, or save with none: a primary Doctor is optional.</small></span>
             </div>
           )}
           {pendingLeft.map((p) => {
@@ -232,13 +244,17 @@ export default function CourseStaffDialog({ course, year, term, record, onClose 
 
       <section className="cs-section" aria-label="Doctors">
         <h3 className="cd-section-label">Doctors <span className="cs-badge">Lecture</span></h3>
+        {doctors.length > 1 && <p className="cs-hint">Several Doctors can share the course. Marking one primary (the star) is optional; with none marked, the scheduler picks the Doctor for each Lecture.</p>}
         {doctors.length === 0 && <p className="cs-empty">No Doctor yet.</p>}
+        {removedPrimary && hasNoPrimary(entries) && (
+          <p className="cs-hint" role="status">{removedPrimary} was the primary Doctor and was removed. No Doctor is primary now; no one is chosen in their place.</p>
+        )}
         {doctors.map((d) => (
           <div key={d.staffId} className="cs-row">
             <span className="cs-avatar" aria-hidden="true">{initialsOf(d.fullName)}</span>
             <span className="cs-who"><strong>{d.fullName}</strong>{d.email && <small>{d.email}</small>}</span>
             {!d.isActive && <span className="cs-flag">Inactive</span>}
-            <button type="button" className={`cs-star ${d.isPrimary ? 'on' : ''}`} aria-pressed={d.isPrimary} aria-label={d.isPrimary ? `${d.fullName} is the primary Doctor` : `Make ${d.fullName} the primary Doctor`} title={d.isPrimary ? 'Primary Doctor: the default for Lectures' : 'Make primary'} onClick={() => makePrimary(d.staffId)}>
+            <button type="button" className={`cs-star ${d.isPrimary ? 'on' : ''}`} aria-pressed={d.isPrimary} aria-label={d.isPrimary ? `${d.fullName} is the primary Doctor. Press to clear` : `Make ${d.fullName} the primary Doctor`} title={d.isPrimary ? 'Primary Doctor: the default for Lectures. Press to clear.' : 'Make primary (optional)'} onClick={() => makePrimary(d.staffId)}>
               <Star size={14} fill={d.isPrimary ? 'currentColor' : 'none'} /> {d.isPrimary ? 'Primary' : ''}
             </button>
             <button type="button" className="cs-remove" aria-label={`Remove ${d.fullName}`} title="Remove" onClick={() => removeDoctor(d.staffId)}><X size={15} /></button>

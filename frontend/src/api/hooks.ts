@@ -95,17 +95,28 @@ export const useTimetable = (termId: number | undefined) =>
 /** A mutation that refreshes the given queries when it succeeds.
  *  `onAfterInvalidate` is called after all invalidations resolve — use it to
  *  update local UI state (e.g. close a modal) without needing a separate
- *  `invalidateQueries` call that would race against in-flight refetches. */
+ *  `invalidateQueries` call that would race against in-flight refetches.
+ *
+ *  With `refreshInBackground` the mutation is finished (and `onAfterInvalidate` runs) as soon as the server has answered; the
+ *  invalidated queries still refetch, but the person is not kept waiting for lists they are not looking at. Use it only when the
+ *  follow-up needs nothing but the response, such as a confirmation built from what the server returned. */
 export function useApiMutation<TInput, TResult = unknown>(
   fn: (input: TInput) => Promise<TResult>,
   invalidate: readonly (readonly unknown[])[],
   onAfterInvalidate?: (result: TResult, input: TInput) => void,
+  options?: { refreshInBackground?: boolean },
 ) {
   const client = useQueryClient()
   return useMutation({
     mutationFn: fn,
     onSuccess: async (result, input) => {
-      await Promise.all(invalidate.map((queryKey) => client.invalidateQueries({ queryKey })))
+      const refreshed = Promise.all(invalidate.map((queryKey) => client.invalidateQueries({ queryKey })))
+      if (options?.refreshInBackground) {
+        refreshed.catch(() => undefined)   // a failed refresh must not turn a saved change into an error
+      } else {
+        await refreshed
+      }
+
       onAfterInvalidate?.(result, input)
     },
   })

@@ -251,8 +251,8 @@ public sealed class OfferingsController(SchedulingDbContext db) : ControllerBase
     // ── Teaching staff of the offering ─────────────────────────────────────
 
     /// <summary>
-    /// Adds a staff member to the offering with their current role as a snapshot (R-STF-06). The first Doctor becomes
-    /// the Primary Doctor automatically, because an offering with Doctors must have exactly one Primary (R-STF-09).
+    /// Adds a staff member to the offering with their current role as a snapshot (R-STF-06). The Primary Doctor is optional
+    /// (R-STF-09): a Doctor becomes primary only when the request asks for it, never automatically.
     /// </summary>
     [HttpPost("api/offerings/{id:int}/staff")]
     public async Task<OfferingDto> AddStaff(int id, AddOfferingStaffRequest request, CancellationToken ct)
@@ -274,8 +274,7 @@ public sealed class OfferingsController(SchedulingDbContext db) : ControllerBase
         }
 
         var isDoctor = member.CurrentRole == StaffRole.Doctor;
-        var hasPrimary = offering.Staff.Any(s => s.IsPrimaryDoctor);
-        var makePrimary = isDoctor && (!hasPrimary || request.MakePrimary == true);
+        var makePrimary = isDoctor && request.MakePrimary == true;
         if (makePrimary)
         {
             offering.Staff.ForEach(s => s.IsPrimaryDoctor = false);
@@ -341,7 +340,23 @@ public sealed class OfferingsController(SchedulingDbContext db) : ControllerBase
         return await GetAsync(id, ct);
     }
 
-    /// <summary>A12: staff cannot be removed while assigned to the offering's sessions; the Primary Doctor must be replaced first.</summary>
+    /// <summary>Clears the Primary Doctor: the offering then has none, which is a valid state (R-STF-09). No other Doctor is chosen instead.</summary>
+    [HttpDelete("api/offerings/{id:int}/staff/{offeringStaffId:int}/primary")]
+    public async Task<OfferingDto> ClearPrimary(int id, int offeringStaffId, CancellationToken ct)
+    {
+        var offering = await db.Offerings.Include(o => o.Staff).FirstOrDefaultAsync(o => o.Id == id, ct)
+            ?? throw BusinessRuleException.NotFound("Course offering");
+        var target = offering.Staff.FirstOrDefault(s => s.Id == offeringStaffId) ?? throw BusinessRuleException.NotFound("Teaching staff entry");
+        if (target.IsPrimaryDoctor)
+        {
+            target.IsPrimaryDoctor = false;
+            await db.SaveChangesAsync(ct);
+        }
+
+        return await GetAsync(id, ct);
+    }
+
+    /// <summary>A12: staff cannot be removed while assigned to the offering's sessions. Removing the Primary Doctor leaves the offering with none.</summary>
     [HttpDelete("api/offerings/{id:int}/staff/{offeringStaffId:int}")]
     public async Task<OfferingDto> RemoveStaff(int id, int offeringStaffId, CancellationToken ct)
     {
@@ -356,11 +371,6 @@ public sealed class OfferingsController(SchedulingDbContext db) : ControllerBase
         {
             throw BusinessRuleException.Conflict(
                 $"{target.StaffMember.FullName} is assigned to {sessionCount} session(s) of this course. Remove them from those sessions first.");
-        }
-
-        if (target.IsPrimaryDoctor && offering.Staff.Any(s => s.Id != target.Id && s.RoleAtAssignment == StaffRole.Doctor))
-        {
-            throw BusinessRuleException.Conflict("Make another Doctor the Primary Doctor before removing this one.");
         }
 
         db.OfferingStaff.Remove(target);

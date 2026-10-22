@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { CircleAlert, CircleCheck, Info, LoaderCircle, TriangleAlert, X } from 'lucide-react'
 import type { SchedulingIssue, SessionType } from '../api/types'
+import { countsAsEdit, escapeAction } from './modalDismiss'
 
 export function Modal({
   title,
@@ -10,6 +11,8 @@ export function Modal({
   footer,
   wide,
   className,
+  dirty,
+  busy,
 }: {
   title: ReactNode
   subtitle?: ReactNode
@@ -19,8 +22,16 @@ export function Modal({
   wide?: boolean
   /** Extra class on the dialog panel, so one dialog can be styled without touching the others. */
   className?: string
+  /** The dialog holds changes that are not saved yet (beyond what typing in its fields already shows). Escape then asks first. */
+  dirty?: boolean
+  /** A save or upload is running: Escape waits for it. The Close button and Cancel are the dialog's own business. */
+  busy?: boolean
 }) {
   const [isClosing, setIsClosing] = useState(false)
+  const [confirming, setConfirming] = useState(false)
+  // Typing in any of the dialog's fields counts as unsaved work, so every form is covered without each one reporting it.
+  const [edited, setEdited] = useState(false)
+  const unsaved = !!dirty || edited
 
   const handleClose = useCallback(() => {
     if (isClosing) return
@@ -30,17 +41,21 @@ export function Modal({
     }, 150)
   }, [isClosing, onClose])
 
+  // Clicking outside the dialog does nothing: only Close, Cancel, a finished action, or Escape (with nothing to lose) close it.
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && handleClose()
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      const action = escapeAction({ busy: !!busy, dirty: unsaved, confirming })
+      if (action === 'close') handleClose()
+      else if (action === 'confirm') setConfirming(true)
+      else if (action === 'keep') setConfirming(false)
+    }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [handleClose])
+  }, [handleClose, busy, unsaved, confirming])
 
   return (
-    <div
-      className={`overlay ${isClosing ? 'closing' : ''}`}
-      onMouseDown={(e) => e.target === e.currentTarget && handleClose()}
-    >
+    <div className={`overlay ${isClosing ? 'closing' : ''}`}>
       <div
         className={`modal ${wide ? 'modal-wide' : ''} ${className ?? ''} ${isClosing ? 'closing' : ''}`}
         role="dialog"
@@ -53,7 +68,19 @@ export function Modal({
           </div>
           <button className="icon-btn" onClick={handleClose} aria-label="Close"><X size={18} /></button>
         </div>
-        <div className="modal-body">{children}</div>
+        <div className="modal-body" onInput={(e) => {
+          const el = e.target as HTMLInputElement
+          if (countsAsEdit({ tagName: el.tagName, type: el.type, role: el.getAttribute('role') })) setEdited(true)
+        }}>{children}</div>
+        {confirming && (
+          <div className="modal-discard" role="alertdialog" aria-label="Discard your changes?">
+            <span><strong>Discard your changes?</strong> What you entered here has not been saved.</span>
+            <span className="modal-discard-actions">
+              <button className="btn" autoFocus onClick={() => setConfirming(false)}>Keep editing</button>
+              <button className="btn btn-danger" onClick={handleClose}>Discard changes</button>
+            </span>
+          </div>
+        )}
         {footer && <div className="modal-foot">{footer}</div>}
       </div>
     </div>

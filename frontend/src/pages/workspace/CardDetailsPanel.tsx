@@ -110,10 +110,11 @@ export default function CardDetailsPanel({ item, offering, term, course, session
   }
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !saving && !adding) onClose() }
+    // Escape waits for a save, and never discards a length that was changed but not saved, or a person picked but not added.
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !saving && !adding && !lengthChanged && !pendingAdd) onClose() }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [onClose, saving, adding])
+  }, [onClose, saving, adding, lengthChanged, pendingAdd])
 
   const tooLong = item.periodCount > term.maxPeriodsPerSession
   const groupText = item.groups.length === 0
@@ -121,7 +122,7 @@ export default function CardDetailsPanel({ item, offering, term, course, session
     : item.groups.length === 1 ? item.groups[0].displayName : `${item.groups.length} groups: ${item.groups.map((g) => g.displayName).join(', ')}`
 
   return (
-    <div className="cdp-overlay" onMouseDown={(e) => e.target === e.currentTarget && !saving && !adding && onClose()}>
+    <div className="cdp-overlay">
       <div className={`cdp-panel type-${item.type}`} role="dialog" aria-modal="true" aria-labelledby="cdp-title" style={{ ['--type' as string]: `var(--${item.type.toLowerCase()})` }}>
         <div className="cdp-head">
           <span className="cdp-icon"><TypeIcon size={20} /></span>

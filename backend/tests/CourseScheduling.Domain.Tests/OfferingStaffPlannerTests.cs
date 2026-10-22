@@ -155,11 +155,20 @@ public class OfferingStaffPlannerTests
     }
 
     [Fact]
-    public void With_no_Doctor_yet_and_no_primary_named_the_first_new_Doctor_is_primary()
+    public void With_no_Doctor_yet_and_no_primary_named_no_Doctor_is_made_primary()
     {
         var plan = OfferingStaffPlanner.Plan([Doctor(1, "A"), Doctor(2, "B")], [], Lec);
 
-        Assert.Single(plan.ToAdd, a => a.IsPrimary);
+        Assert.Equal(2, plan.ToAdd.Count);
+        Assert.DoesNotContain(plan.ToAdd, a => a.IsPrimary);
+    }
+
+    [Fact]
+    public void A_single_new_Doctor_with_no_primary_named_is_not_made_primary()
+    {
+        var plan = OfferingStaffPlanner.Plan([Doctor(1, "A")], [], Lec);
+
+        Assert.DoesNotContain(plan.ToAdd, a => a.IsPrimary);
     }
 
     [Fact]

@@ -133,10 +133,15 @@ export default function ImportTimetableDialog({
   }, [isClosing, onClose])
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && handleClose()
+    // Escape never throws away a chosen file and the answers given for it, and waits for a read or import in progress.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      if (read.isPending || commit.isPending || (file && !done)) return
+      handleClose()
+    }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [handleClose])
+  }, [handleClose, read.isPending, commit.isPending, file, done])
 
   // ── Step 3: Done ────────────────────────────────────────────────────────────
   if (done) {
@@ -286,7 +291,6 @@ export default function ImportTimetableDialog({
   return (
     <div
       className={`ir-overlay ${isClosing ? 'closing' : ''}`}
-      onMouseDown={(e) => e.target === e.currentTarget && handleClose()}
     >
       <div className="ir-dialog" role="dialog" aria-modal="true">
         {/* ── Header ── */}

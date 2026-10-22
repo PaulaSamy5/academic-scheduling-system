@@ -23,20 +23,23 @@ export function ReuseStaffBanner({ term }: { term: Term }) {
   const source = defaultReuseSource(term, years)
   const { data } = useStaffReusePreview(term.id, source?.id)
   const [open, setOpen] = useState(false)
-  if (!source || !data) return null
-  const ready = data.rows.filter((r) => READY.includes(r.status))
-  if (ready.length === 0) return null
+  if (!source) return null
+  const ready = data?.rows.filter((r) => READY.includes(r.status)) ?? []
 
+  // The review stays mounted while it is open even when nothing is left to offer: reusing the last course empties the banner, and
+  // that must not take the report of what was just added away with it.
   return (
     <>
-      <div className="cp-note cp-note-info cs-reuse-banner" role="status">
-        <History size={15} aria-hidden="true" />
-        <span>
-          <strong>Reuse staff assignments from the previous term?</strong> {data.sourceTermLabel} had staff that {term.label} is still
-          missing for {ready.length} course{ready.length === 1 ? '' : 's'}. Nothing is copied unless you choose to.
-        </span>
-        <button className="btn btn-sm" onClick={() => setOpen(true)}>Review and reuse…</button>
-      </div>
+      {data && ready.length > 0 && (
+        <div className="cp-note cp-note-info cs-reuse-banner" role="status">
+          <History size={15} aria-hidden="true" />
+          <span>
+            <strong>Reuse staff assignments from the previous term?</strong> {data.sourceTermLabel} had staff that {term.label} is still
+            missing for {ready.length} course{ready.length === 1 ? '' : 's'}. Nothing is copied unless you choose to.
+          </span>
+          <button className="btn btn-sm" onClick={() => setOpen(true)}>Review and reuse…</button>
+        </div>
+      )}
       {open && <ReuseStaffDialog term={term} defaultSourceId={source.id} onClose={() => setOpen(false)} />}
     </>
   )
@@ -66,6 +69,7 @@ export function ReuseStaffDialog({ term, defaultSourceId, onClose }: { term: Ter
     () => api.post<ReuseResult>(`/api/terms/${term.id}/staff-reuse`, { sourceTermId: sourceId, courses: chosen.map((r) => ({ courseId: r.courseId, planCode: r.planCode })) }),
     AFTER_REUSE,
     (res) => setResult(res),
+    { refreshInBackground: true },   // the report is the server's response; the lists reload behind it
   )
 
   const toggle = (courseId: number) => setUnticked((prev) => {
@@ -103,6 +107,7 @@ export function ReuseStaffDialog({ term, defaultSourceId, onClose }: { term: Ter
       title={<span className="cd-title"><span className="cd-title-icon" aria-hidden="true"><History size={18} /></span><span className="cd-title-text">Reuse staff for {term.label}</span></span>}
       subtitle="Copy an earlier term's teaching staff onto this term's offerings"
       onClose={onClose}
+      busy={apply.isPending}
       footer={<>
         <button className="btn" onClick={onClose} disabled={apply.isPending}>Cancel</button>
         <button className="btn btn-primary" disabled={chosen.length === 0 || apply.isPending} onClick={() => apply.mutate(undefined)}>
@@ -191,6 +196,7 @@ export function ReuseOfferingNotice({ term, courseId, courseCode }: { term: Term
     () => api.post<ReuseResult>(`/api/terms/${term.id}/staff-reuse`, { sourceTermId: source!.id, courses: [{ courseId, planCode: row!.planCode }] }),
     AFTER_REUSE,
     (res) => setResult(res),
+    { refreshInBackground: true },
   )
 
   if (result) {

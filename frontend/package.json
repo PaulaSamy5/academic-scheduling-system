@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test tests/staffComponents.test.ts tests/reuseTerms.test.ts"
+    "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test tests/staffComponents.test.ts tests/reuseTerms.test.ts tests/primaryDoctor.test.ts tests/modalDismiss.test.ts"
   },
   "devDependencies": {
     "@types/react": "^19.3.0",

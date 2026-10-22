@@ -101,19 +101,19 @@ export default function SessionDetailModal({
   const panelRef = useRef<HTMLDivElement>(null)
   useEffect(() => { panelRef.current?.focus() }, [])
 
-  // Close on Escape
+  // Escape closes the details, but not while the session is being edited: that would throw the edits away without asking.
   useEffect(() => {
-    const handler = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    const handler = (e: KeyboardEvent) => { if (e.key === 'Escape' && mode === 'view') onClose() }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
-  }, [onClose])
+  }, [onClose, mode])
 
   const hasConflict = session.issues.some((i) => i.severity === 'Conflict')
   const hasWarning = session.issues.some((i) => i.severity === 'Warning')
   const typeColor_ = typeColor(session.type)
 
   return (
-    <div className="sdm-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="sdm-overlay">
       <div
         className="sdm-panel"
         ref={panelRef}

@@ -23,11 +23,11 @@ public class RecognizedStaffRulesTests
     // ── Doctors and the primary ─────────────────────────────────────────────
 
     [Fact]
-    public void A_single_Doctor_is_the_primary_even_though_no_offering_marks_one()
+    public void A_single_Doctor_no_offering_marks_primary_is_not_made_primary()
     {
         var r = RecognizedStaffRules.Recognize(Facts(LecOnly, [Doc(1)]));
         Assert.True(r.Ready);
-        Assert.True(Entry(r, 1).IsPrimary);
+        Assert.False(Entry(r, 1).IsPrimary);   // the primary is optional: nobody is picked for the person
     }
 
     [Fact]
@@ -39,14 +39,15 @@ public class RecognizedStaffRulesTests
     }
 
     [Fact]
-    public void Several_Doctors_and_none_marked_leaves_the_primary_to_a_person()
+    public void Several_Doctors_and_none_marked_is_settled_with_no_primary()
     {
         var r = RecognizedStaffRules.Recognize(Facts(LecOnly, [Doc(1), Doc(2), Doc(3)]));
-        Assert.False(r.Ready);
-        Assert.Equal([1, 2, 3], r.PrimaryCandidates!.OrderBy(x => x));
-        Assert.Contains("none is marked", r.PrimaryReason);
+        Assert.True(r.Ready);                                 // no primary is a valid state, not something to review
+        Assert.Null(r.PrimaryCandidates);
+        Assert.Null(r.PrimaryReason);
         Assert.DoesNotContain(r.Entries, e => e.IsPrimary);   // nothing was guessed
-        Assert.All(r.Entries, e => Assert.True(e.Resolved));  // the people themselves are clear
+        Assert.Equal(3, r.Entries.Count);
+        Assert.All(r.Entries, e => Assert.True(e.Resolved));
     }
 
     [Fact]

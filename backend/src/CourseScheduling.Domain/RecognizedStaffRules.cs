@@ -36,7 +36,7 @@ public sealed record RecognizedEntry(
     TeachingComponents? Suggested,
     ComponentEvidence Evidence);
 
-/// <summary><c>PrimaryCandidates</c> is set when there are several Doctors and the records do not say which one is primary.</summary>
+/// <summary><c>PrimaryCandidates</c> is set when the records name different primary Doctors. No primary marked is not a conflict.</summary>
 public sealed record RecognizedResult(IReadOnlyList<RecognizedEntry> Entries, IReadOnlyList<int>? PrimaryCandidates, string? PrimaryReason)
 {
     public bool Ready => PrimaryCandidates is null && Entries.All(e => e.Resolved);
@@ -44,8 +44,8 @@ public sealed record RecognizedResult(IReadOnlyList<RecognizedEntry> Entries, IR
 
 /// <summary>
 /// Reads a course's existing offering staff and works out the yearly assignment they amount to (R-STF-18), conservatively.
-/// A Doctor is a Doctor; the primary is the one the offerings mark, or the only Doctor, and with several Doctors and none marked it is
-/// left for a person to choose. A TA's components come, in this order, from a recorded non-default choice, from the sessions they
+/// A Doctor is a Doctor; the primary is the one the offerings mark, and none marked means none (it is optional, so it is never chosen
+/// for the person); offerings that mark different Doctors are left for a person to settle. A TA's components come, in this order, from a recorded non-default choice, from the sessions they
 /// are scheduled for, or from the course having only one non-lecture component. Otherwise they stay unresolved. The stored Tutorial +
 /// Lab value alone proves nothing: it is what every TA was given when components were introduced.
 /// </summary>
@@ -86,16 +86,12 @@ public static class RecognizedStaffRules
         {
             primary = primaryIds[0];
         }
-        else if (doctors.Count == 1)
+        else if (primaryIds.Count > 1)
         {
-            primary = doctors[0].Key;
-        }
-        else if (doctors.Count > 1)
-        {
-            candidates = (primaryIds.Count > 1 ? primaryIds : doctors.Select(d => d.Key).ToList());
-            primaryReason = primaryIds.Count > 1
-                ? "Different offerings name different primary Doctors."
-                : $"{doctors.Count} Doctors and none is marked primary.";
+            // The records disagree about who is primary: that is a conflict for a person to settle. (No primary marked at all is not:
+            // the primary is optional, so nobody is chosen.)
+            candidates = primaryIds;
+            primaryReason = "Different offerings name different primary Doctors.";
         }
 
         foreach (var d in doctors)

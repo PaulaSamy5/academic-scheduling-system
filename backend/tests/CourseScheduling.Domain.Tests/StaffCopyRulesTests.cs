@@ -145,10 +145,19 @@ public class StaffCopyRulesTests
     }
 
     [Fact]
-    public void If_the_primary_was_skipped_the_next_Doctor_leads()
+    public void If_the_primary_was_skipped_no_other_Doctor_is_made_primary()
     {
         var p = Plan(Side(Doc(1, true, active: false), Doc(2)), Side());
-        Assert.Equal([2], p.AfterOverwrite!.Where(x => x.IsPrimary).Select(x => x.StaffId));
+        Assert.Equal([2], p.AfterOverwrite!.Select(x => x.StaffId));
+        Assert.DoesNotContain(p.AfterOverwrite!, x => x.IsPrimary);
+    }
+
+    [Fact]
+    public void Doctors_with_no_primary_are_copied_with_no_primary()
+    {
+        var p = Plan(Side(Doc(1), Doc(2), Ta(10, Lab)), Side());
+        Assert.Equal(CopyStatus.New, p.Status);
+        Assert.DoesNotContain(p.AfterOverwrite!, x => x.IsPrimary);
     }
 
     [Fact]
@@ -166,6 +175,6 @@ public class StaffCopyRulesTests
         var copied = p.AfterOverwrite!.Single();
         Assert.Equal(StaffRole.Doctor, copied.Role);
         Assert.Equal(TeachingComponents.Lecture, copied.Components);
-        Assert.True(copied.IsPrimary);
+        Assert.False(copied.IsPrimary);   // the person was not primary, and becoming the only Doctor does not make them one
     }
 }

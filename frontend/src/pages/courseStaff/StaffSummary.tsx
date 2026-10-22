@@ -16,12 +16,13 @@ export default function StaffSummary({ course, record }: { course: Course; recor
   if (!record || (staff.length === 0 && pending.length === 0)) return <span className="cs-none">Not assigned</span>
 
   const doctors = staff.filter((s) => s.role === 'Doctor')
-  const lead = doctors.find((d) => d.isPrimaryDoctor) ?? (needsPrimary ? undefined : doctors[0])
+  // Several Doctors and none primary is valid: they are counted, not one picked to lead.
+  const lead = doctors.find((d) => d.isPrimaryDoctor) ?? (doctors.length === 1 ? doctors[0] : undefined)
   const taTypes = typesOffered(course).filter((t) => t !== 'Lecture')
   const full = [
     ...staff.map((s) => `${s.fullName} — ${s.role === 'Doctor' ? (s.isPrimaryDoctor ? 'Primary Doctor' : 'Doctor') : `TA, ${s.components.map((c) => COMPONENT_LABEL[c]).join(' + ')}`}`),
     ...pending.map((p) => `${p.fullName} — needs review: ${p.reason}`),
-    ...(needsPrimary ? [`Primary Doctor not chosen: ${record.primaryReason ?? ''}`] : []),
+    ...(needsPrimary ? [`Primary Doctor not settled: ${record.primaryReason ?? ''}`] : []),
     ...(record.source === 'recognized' ? [`Found on ${record.terms.join(', ')}; not saved as the year's staff yet.`] : []),
   ].join('\n')
 

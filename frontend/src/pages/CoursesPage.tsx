@@ -450,7 +450,7 @@ function StopOfferingDialog({ offering, term, onClose }: { offering: Offering; t
   }, [onClose, remove.isPending])
 
   return (
-    <div className="sod-overlay" onMouseDown={(e) => e.target === e.currentTarget && !remove.isPending && onClose()}>
+    <div className="sod-overlay">
       <div className="sod-panel" role="alertdialog" aria-modal="true" aria-labelledby="sod-title">
         <div className="sod-head">
           <div className="sod-icon"><StopCircle size={22} /></div>
@@ -1111,6 +1111,7 @@ function BulkImportModal({ onClose }: { onClose: () => void }) {
       title={result ? 'Import completed' : 'Bulk import courses'}
       subtitle={result ? 'Summary of imported, skipped, and invalid course rows' : 'Upload courses at once using a clean Excel template.'}
       onClose={onClose}
+      busy={isUploading}
       wide={!!result}
       footer={
         result ? (

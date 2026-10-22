@@ -258,7 +258,7 @@ export interface PendingStaff {
 /**
  * A course's staff for one academic year, read from what is actually stored. `source` is `saved` (the year's yearly staff) or
  * `recognized` (worked out from the year's offerings and sessions, not saved yet). `status` is `saved`, `ready` (recognised and fully
- * settled) or `review` (something is left for a person: `pending` people and/or an unchosen primary Doctor).
+ * settled) or `review` (something is left for a person: `pending` people and/or primary Doctors the records disagree on; no primary at all is valid).
  */
 export interface CourseYearStaff {
   courseId: number
