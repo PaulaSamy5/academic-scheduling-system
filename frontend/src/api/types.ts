@@ -292,6 +292,51 @@ export interface OfferingSync {
   applied: boolean
 }
 
+/** Saving a course's yearly staff while a term is selected also adds the missing people to that term's offering, in one request. */
+export interface SaveToTermResult {
+  staff: YearStaff[]
+  termLabel: string
+  /** What happened to the course's offering in the selected term (none when the course is not offered in it yet). */
+  offerings: OfferingSync[]
+}
+
+/**
+ * One course when reusing an earlier term's staff. `new`: people would be added. `same`: nothing to add. `skipped`: nobody could be
+ * added (see `skipped`). `noSource` / `noStaff` / `differentAudience`: not matched safely (see `reason`). `notOffered`: ran in the
+ * earlier term but is not offered in this one yet.
+ */
+export type ReuseStatus = 'new' | 'same' | 'skipped' | 'noSource' | 'noStaff' | 'differentAudience' | 'notOffered'
+
+export interface ReuseRow {
+  courseId: number
+  courseCode: string
+  courseName: string
+  offeringId: number | null
+  sourceOfferingId: number | null
+  status: ReuseStatus
+  reason: string | null
+  toAdd: { staffId: number; fullName: string; role: StaffRole; isPrimaryDoctor: boolean; components: SessionType[] }[]
+  alreadyThere: string[]
+  differs: { name: string; offeringHas: SessionType[]; yearHas: SessionType[] }[]
+  skipped: { name: string; reason: string }[]
+  /** Identifies exactly what would be added; sent back to apply it, so only what was reviewed is written. */
+  planCode: string | null
+}
+
+export interface ReusePreview {
+  sourceTermId: number
+  sourceTermLabel: string
+  targetTermId: number
+  targetTermLabel: string
+  rows: ReuseRow[]
+}
+
+export interface ReuseResult {
+  sourceTermLabel: string
+  targetTermLabel: string
+  applied: { courseId: number; courseCode: string; added: string[]; skipped: { name: string; reason: string }[] }[]
+}
+
 export type CopyStatus = 'new' | 'same' | 'update' | 'skipped' | 'review'
 export type CopyMode = 'skip' | 'fill' | 'overwrite'
 

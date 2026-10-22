@@ -18,6 +18,7 @@ import type {
   ImportCommitResult,
   ImportPreview,
   ImportResolution,
+  ReusePreview,
   SlotAvailability,
   Staff,
   Timetable,
@@ -48,6 +49,19 @@ export const useYearStaff = (yearId: number | undefined) =>
     queryKey: keys.yearStaff(yearId ?? 0),
     queryFn: () => api.get<CourseYearStaff[]>(`/api/academic-years/${yearId}/course-staff`),
     enabled: !!yearId,
+  })
+
+/**
+ * What reusing an earlier term's staff would add to a term's offerings. Reading it changes nothing; `courseId` narrows it to one course.
+ * It is fetched fresh each time, because it is only a preview of the data as it is now.
+ */
+export const useStaffReusePreview = (termId: number | undefined, sourceTermId: number | undefined, courseId?: number) =>
+  useQuery({
+    queryKey: ['staff-reuse', termId ?? 0, sourceTermId ?? 0, courseId ?? 0],
+    queryFn: () => api.get<ReusePreview>(`/api/terms/${termId}/staff-reuse/preview?sourceTermId=${sourceTermId}${courseId ? `&courseId=${courseId}` : ''}`),
+    enabled: !!termId && !!sourceTermId,
+    staleTime: 0,
+    gcTime: 0,
   })
 
 export const useSections = (yearId: number | undefined) =>

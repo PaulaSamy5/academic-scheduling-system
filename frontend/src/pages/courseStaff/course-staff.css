@@ -117,3 +117,21 @@ tr.inactive .cs-summary-cell { opacity: 0.6; }
   .cs-modes { grid-template-columns: 1fr; }
 }
 
+
+/* ── Reusing an earlier term's staff ──────────────────────── */
+.cs-reuse-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.cs-reuse-banner > span { flex: 1 1 320px; min-width: 0; }
+.cs-reuse-banner .btn { margin-left: auto; flex-shrink: 0; }
+.cs-reuse-source { display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 600; }
+.cs-reuse-source > span { flex-shrink: 0; white-space: nowrap; }
+.cs-reuse-source .select { flex: 1; min-width: 0; }
+.cs-reuse-row { display: flex; align-items: flex-start; gap: 10px; min-width: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); cursor: default; }
+label.cs-reuse-row { cursor: pointer; }
+.cs-reuse-row input[type='checkbox'] { margin-top: 3px; flex-shrink: 0; }
+.cs-reuse-row .cs-who strong small { margin-left: 6px; font-weight: 400; color: var(--text-faint); }
+.cs-reuse-row .cs-who small { white-space: normal; overflow: visible; }
+.cs-reuse-people { display: flex; flex-wrap: wrap; gap: 4px; margin: 3px 0; }
+.cs-reuse-attention > svg { margin-top: 2px; color: var(--warn); flex-shrink: 0; }
+.cs-reuse-unmatched > summary { cursor: pointer; }
+.cs-reuse-unmatched .cs-reuse-row { margin-top: 6px; }
+.cs-reuse-unmatched .cs-reuse-row > svg { margin-top: 2px; color: var(--text-faint); flex-shrink: 0; }

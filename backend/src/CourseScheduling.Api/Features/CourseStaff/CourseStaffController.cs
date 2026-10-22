@@ -45,6 +45,59 @@ public sealed class CourseStaffController(SchedulingDbContext db) : ControllerBa
     [HttpPut("api/courses/{courseId:int}/year-staff/{yearId:int}")]
     public async Task<IReadOnlyList<YearStaffDto>> Save(int courseId, int yearId, SaveYearStaffRequest request, CancellationToken ct)
     {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var rows = await SaveYearAsync(courseId, yearId, request, ct);
+        await tx.CommitAsync(ct);
+        return Order(rows).Select(ToDto).ToList();
+    }
+
+    /// <summary>
+    /// Saves the course's staff for the year and, in the same transaction, adds whoever is missing to the course's offering in the term
+    /// the person is working in. Only that term's offering is touched: other terms are not changed, and nobody already on the
+    /// offering is changed or removed. One request, one transaction: either both the yearly staff and the offering are written, or neither.
+    /// </summary>
+    [HttpPut("api/courses/{courseId:int}/year-staff/{yearId:int}/save-to-term/{termId:int}")]
+    public async Task<SaveToTermResultDto> SaveToTerm(int courseId, int yearId, int termId, SaveYearStaffRequest request, CancellationToken ct)
+    {
+        var term = await db.Terms.AsNoTracking().Include(t => t.AcademicYear).FirstOrDefaultAsync(t => t.Id == termId, ct) ?? throw BusinessRuleException.NotFound("Term");
+        if (term.AcademicYearId != yearId)
+        {
+            throw new BusinessRuleException("That term does not belong to the academic year being saved.");
+        }
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var rows = await SaveYearAsync(courseId, yearId, request, ct);
+
+        await db.LockTermAsync(termId, ct);
+        var course = await db.Courses.AsNoTracking().FirstAsync(c => c.Id == courseId, ct);
+        var yearStaff = await YearStaffSync.LoadAsync(db, courseId, yearId, ct);
+        var offerings = await db.Offerings.Include(o => o.Staff).ThenInclude(s => s.StaffMember)
+            .Where(o => o.CourseId == courseId && o.TermId == termId).ToListAsync(ct);
+        var reports = new List<OfferingSyncDto>();
+        foreach (var offering in offerings)
+        {
+            var plan = YearStaffSync.Plan(offering, course, yearStaff);
+            foreach (var added in plan.ToAdd)
+            {
+                offering.Staff.Add(added);
+            }
+
+            reports.Add(new OfferingSyncDto(
+                offering.Id, termId, TermLabel(term),
+                plan.ToAdd.Select(a => a.StaffMember.FullName).ToList(), plan.AlreadyThere, plan.Differs, plan.Skipped,
+                plan.ToAdd.Count == 0 && plan.Differs.Count == 0 && plan.Skipped.Count == 0, Applied: plan.ToAdd.Count > 0));
+        }
+
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return new SaveToTermResultDto(Order(rows).Select(ToDto).ToList(), TermLabel(term), reports);
+    }
+
+    private static string TermLabel(Term t) => $"{t.Type} {t.AcademicYear.Label}";
+
+    /// <summary>Validates and writes one course's yearly staff. The caller owns the transaction.</summary>
+    private async Task<List<CourseYearStaff>> SaveYearAsync(int courseId, int yearId, SaveYearStaffRequest request, CancellationToken ct)
+    {
         var course = await db.Courses.FirstOrDefaultAsync(c => c.Id == courseId, ct) ?? throw BusinessRuleException.NotFound("Course");
         if (!await db.AcademicYears.AnyAsync(y => y.Id == yearId, ct))
         {
@@ -57,7 +110,6 @@ public sealed class CourseStaffController(SchedulingDbContext db) : ControllerBa
             throw new BusinessRuleException("A person can be listed only once for a course. Give them every component they teach in one entry.");
         }
 
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
         var current = await db.CourseYearStaff.AsNoTracking().Where(x => x.CourseId == courseId && x.AcademicYearId == yearId).ToListAsync(ct);
         var wantedIds = wanted.Select(w => w.StaffId).ToList();
         var members = await db.Staff.AsNoTracking().Where(s => wantedIds.Contains(s.Id)).ToDictionaryAsync(s => s.Id, ct);
@@ -99,9 +151,7 @@ public sealed class CourseStaffController(SchedulingDbContext db) : ControllerBa
             built[first] = built[first] with { IsPrimary = true };
         }
 
-        var rows = await ReconcileAsync(courseId, yearId, built, ct);
-        await tx.CommitAsync(ct);
-        return Order(rows).Select(ToDto).ToList();
+        return await ReconcileAsync(courseId, yearId, built, ct);
     }
 
     /// <summary>
@@ -457,6 +507,9 @@ public sealed record CourseYearStaffDto(
 public sealed record YearStaffInput(int StaffId, bool? IsPrimaryDoctor, IReadOnlyList<SessionType>? Components);
 
 public sealed record SaveYearStaffRequest(IReadOnlyList<YearStaffInput>? Staff);
+
+/// <summary>The saved yearly staff and what was added to the selected term's offering of the course, in one answer.</summary>
+public sealed record SaveToTermResultDto(IReadOnlyList<YearStaffDto> Staff, string TermLabel, IReadOnlyList<OfferingSyncDto> Offerings);
 
 public sealed record SaveRecognizedRequest(IReadOnlyList<int>? CourseIds);
 

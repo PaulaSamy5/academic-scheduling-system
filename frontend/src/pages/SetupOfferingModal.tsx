@@ -43,6 +43,7 @@ import { specializationsForDepartment } from '../api/specializationScope'
 import { ErrorNotice, Field } from '../components/ui'
 import './setup-offering.css'
 import { ComponentBadges } from '../components/TeachingComponents'
+import { ReuseOfferingNotice } from './courseStaff/ReuseStaffDialog'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -517,6 +518,7 @@ function AudienceSection({
 
 function TeachingTeamSection({
   offering,
+  term,
   invalidate,
 }: {
   offering: Offering
@@ -547,6 +549,8 @@ function TeachingTeamSection({
       </div>
 
       <ErrorNotice error={error} />
+
+      <ReuseOfferingNotice term={term} courseId={offering.courseId} courseCode={offering.courseCode} />
 
       <StaffGroup
         title="Doctors"

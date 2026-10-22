@@ -16,6 +16,7 @@ import CourseDeleteDialog from './CourseDeleteDialog'
 import CourseStaffDialog from './courseStaff/CourseStaffDialog'
 import CopyAssignmentsDialog from './courseStaff/CopyAssignmentsDialog'
 import StaffSummary from './courseStaff/StaffSummary'
+import { ReuseStaffBanner } from './courseStaff/ReuseStaffDialog'
 import './stop-offering.css'
 import './courses.css'
 
@@ -211,6 +212,9 @@ function TermOfferings() {
       </div>
 
       <ErrorNotice error={error} />
+
+      {/* Offered only when an earlier term had staff this term's offerings lack; nothing is copied until it is confirmed. */}
+      <ReuseStaffBanner term={term} />
 
       {isLoading ? (
         <Spinner />
@@ -783,7 +787,7 @@ function OfferingCard({ offering, onSetup }: { offering: Offering; onSetup: () =
 function Catalogue() {
   const { data: courses = [], isLoading, error } = useCourses()
   // Staff are kept per academic year (R-STF-18): the table shows, and the dialogs edit, the year selected in the sidebar.
-  const { year, years } = useTermSelection()
+  const { year, years, term } = useTermSelection()
   const { data: yearStaff = [] } = useYearStaff(year?.id)
   const staffByCourse = useMemo(() => new Map(yearStaff.map((y) => [y.courseId, y])), [yearStaff])
   const [assigning, setAssigning] = useState<Course | null>(null)
@@ -901,7 +905,7 @@ function Catalogue() {
         </div>
       )}
       {deleting && <CourseDeleteDialog course={deleting} onClose={() => setDeleting(null)} />}
-      {assigning && year && <CourseStaffDialog course={assigning} year={{ id: year.id, label: year.label }} record={staffByCourse.get(assigning.id)} onClose={() => setAssigning(null)} />}
+      {assigning && year && <CourseStaffDialog course={assigning} year={{ id: year.id, label: year.label }} term={term?.academicYearId === year.id ? term : undefined} record={staffByCourse.get(assigning.id)} onClose={() => setAssigning(null)} />}
       {copying && <CopyAssignmentsDialog years={years} defaultTargetId={year?.id} onClose={() => setCopying(false)} />}
       {editing && <CourseDialog course={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
       {showImport && <BulkImportModal onClose={() => setShowImport(false)} />}

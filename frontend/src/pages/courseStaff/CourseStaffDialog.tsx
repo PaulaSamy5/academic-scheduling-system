@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
 import { AlertTriangle, Check, CheckCircle2, Info, Star, UsersRound, X } from 'lucide-react'
 import { api } from '../../api/client'
 import { keys, useApiMutation, useStaff } from '../../api/hooks'
-import { COMPONENT_LABEL, typesOffered, type Course, type CourseYearStaff, type OfferingSync, type SessionType, type StaffRole, type YearStaff } from '../../api/types'
+import { COMPONENT_LABEL, typesOffered, type Course, type CourseYearStaff, type SaveToTermResult, type SessionType, type StaffRole, type Term, type YearStaff } from '../../api/types'
 import StaffCombobox, { initialsOf } from '../../components/StaffCombobox'
-import { ErrorNotice, Modal, Spinner } from '../../components/ui'
+import { ErrorNotice, Modal } from '../../components/ui'
 import { chooseComponent, excludedComponents, needingDecision, partlyExcluded, supportedComponents, toSavePayload } from './staffComponents'
+import { summariseSave } from './reuseTerms'
 import './course-staff.css'
 
 interface Entry {
@@ -23,13 +23,15 @@ const fromYearStaff = (s: YearStaff): Entry => ({ staffId: s.staffId, fullName: 
 
 /**
  * Who teaches one course in one academic year (R-STF-18): Doctors for the Lecture and TAs for each Tutorial / Section and Lab the
- * course has, so only the sections that apply are shown. It is saved as the year's defaults. A new offering starts with them, and
- * after saving the dialog offers, explicitly, to add whoever the year's existing offerings are missing. Nobody is ever removed from
- * an offering from here.
+ * course has, so only the sections that apply are shown. It is saved as the year's defaults, and in the same save whoever the course's
+ * offering in the selected term is missing is added to it: there is no second step to confirm. Other terms are not changed, a new
+ * offering still starts with the yearly staff, and nobody is ever removed from an offering from here.
  */
-export default function CourseStaffDialog({ course, year, record, onClose }: {
+export default function CourseStaffDialog({ course, year, term, record, onClose }: {
   course: Course
   year: { id: number; label: string }
+  /** The term being worked in, when it belongs to this year. Its offering of the course receives the missing staff on Save. */
+  term?: Term
   /** What is stored for this course and year: saved yearly staff, or what its existing offerings amount to (not saved yet). */
   record: CourseYearStaff | undefined
   onClose: () => void
@@ -39,7 +41,7 @@ export default function CourseStaffDialog({ course, year, record, onClose }: {
   const recognized = record?.source === 'recognized'
   const [entries, setEntries] = useState<Entry[]>(() => initial.map(fromYearStaff))
   const [stage, setStage] = useState<'edit' | 'saved'>('edit')
-  const [applied, setApplied] = useState<OfferingSync[] | null>(null)
+  const [result, setResult] = useState<SaveToTermResult | null>(null)
 
   const courseTypes = typesOffered(course)
   const taTypes = courseTypes.filter((t): t is 'Tutorial' | 'Lab' => t !== 'Lecture')
@@ -89,82 +91,52 @@ export default function CourseStaffDialog({ course, year, record, onClose }: {
 
   // ── saving ──────────────────────────────────────────────────────────────
   const save = useApiMutation(
-    // Only components the course offers are sent; nothing is written until Save is pressed.
-    () => api.put<YearStaff[]>(`/api/courses/${course.id}/year-staff/${year.id}`, toSavePayload(entries, courseTypes)),
-    [keys.yearStaff(year.id)],
-  )
-
-  // After saving: what the year's existing offerings of this course are missing (nothing is changed by looking).
-  const sync = useQuery({
-    queryKey: ['year-staff-offerings', course.id, year.id, stage],
-    queryFn: () => api.get<OfferingSync[]>(`/api/courses/${course.id}/year-staff/${year.id}/offerings`),
-    enabled: stage === 'saved',
-  })
-  const pending = (sync.data ?? []).filter((o) => o.added.length > 0)
-  const apply = useApiMutation(
-    () => api.post<OfferingSync[]>(`/api/courses/${course.id}/year-staff/${year.id}/apply`, {}),
-    [['offerings'], ['timetable'], ['year-staff-offerings']],
-    (result) => setApplied(result),
+    // Only components the course offers are sent; nothing is written until Save is pressed. With a term selected, the same request
+    // adds the missing people to that term's offering (one transaction), so the person is never asked to add the same people twice.
+    async (): Promise<SaveToTermResult> => {
+      const body = toSavePayload(entries, courseTypes)
+      if (term) return api.put<SaveToTermResult>(`/api/courses/${course.id}/year-staff/${year.id}/save-to-term/${term.id}`, body)
+      return { staff: await api.put<YearStaff[]>(`/api/courses/${course.id}/year-staff/${year.id}`, body), termLabel: '', offerings: [] }
+    },
+    [keys.yearStaff(year.id), ['offerings'], ['timetable'], ['staff-reuse']],
+    (saved) => setResult(saved),
   )
 
   const doSave = async () => {
     await save.mutateAsync(undefined)
     setStage('saved')
   }
+  const summary = result && term ? summariseSave(course.code, term.label, result.offerings.map((o) => ({ ...o, differs: o.differs, skipped: o.skipped }))) : null
 
   // Staff recognised from the offerings are only a starting point until saved, so saving them is a change in itself.
   const changed = useMemo(() => JSON.stringify(entries.map((e) => [e.staffId, e.isPrimary, [...e.components].sort()]).sort()) !== JSON.stringify(initial.map(fromYearStaff).map((e) => [e.staffId, e.isPrimary, [...e.components].sort()]).sort()), [entries, initial])
   // Leaving out a component the course does not have is itself a change the person confirms by pressing Save.
   const dirty = recognized || changed || excluded.length > 0
 
-  // ── the saved stage: offer to add what the offerings are missing, or finish ──
+  // ── the saved stage: what the save did to the selected term's offering ──
   if (stage === 'saved') {
-    const done = applied !== null
-    const nothingToAdd = sync.isSuccess && pending.length === 0
     return (
       <Modal
         className="cd-modal cs-modal"
         title={<span className="cd-title"><span className="cd-title-icon" aria-hidden="true"><CheckCircle2 size={18} /></span><span className="cd-title-text">Saved for {year.label}</span></span>}
         subtitle={`${course.code} · ${course.name}`}
         onClose={onClose}
-        footer={done || nothingToAdd
-          ? <button className="btn btn-primary" onClick={onClose}>Done</button>
-          : <>
-              <button className="btn" onClick={onClose} disabled={apply.isPending}>Not now</button>
-              <button className="btn btn-primary" disabled={!sync.isSuccess || pending.length === 0 || apply.isPending} onClick={() => apply.mutate(undefined)}>
-                <Check size={15} aria-hidden="true" /> {apply.isPending ? 'Adding…' : 'Add missing staff to these offerings'}
-              </button>
-            </>}
+        footer={<button className="btn btn-primary" onClick={onClose}>Done</button>}
       >
-        <ErrorNotice error={apply.error ?? sync.error} />
-        {sync.isLoading && <div className="cp-note cp-note-info" role="status"><Spinner /> <span>Checking this year's offerings of {course.code}…</span></div>}
-        {nothingToAdd && !done && (
-          <div className="cp-note cp-note-info" role="status">
-            <Info size={15} />
-            <span>{(sync.data ?? []).length === 0
-              ? `${course.code} is not offered in any term of ${year.label} yet. When it is, the offering starts with this staff.`
-              : `Every ${year.label} offering of ${course.code} already has this staff.`}</span>
-          </div>
-        )}
-        {!done && pending.length > 0 && (
-          <section className="cs-section">
-            <p className="cs-hint">These offerings already exist, so they did not change when you saved. Choose whether to add the people they are missing. Nobody is removed and nobody already there is changed.</p>
-            {pending.map((o) => (
-              <div key={o.offeringId} className="cs-offering">
-                <strong>{o.termLabel}</strong>
-                <span>will add {o.added.join(', ')}</span>
-                {o.differs.map((d) => <small key={d.name}>{d.name} is already there with different components; left as it is.</small>)}
-                {o.skipped.map((s) => <small key={s.name}>{s.name} skipped: {s.reason}</small>)}
-              </div>
-            ))}
-          </section>
-        )}
-        {done && (
-          <div className="cp-note cp-note-info" role="status">
-            <CheckCircle2 size={15} />
-            <span>{applied!.filter((o) => o.added.length > 0).map((o) => `${o.termLabel}: added ${o.added.join(', ')}`).join('. ') || 'Nothing needed adding.'}</span>
-          </div>
-        )}
+        {summary
+          ? (
+            <div className={`cp-note ${summary.tone === 'warn' ? 'cp-note-warn' : 'cp-note-info'}`} role="status">
+              {summary.tone === 'warn' ? <AlertTriangle size={15} /> : <CheckCircle2 size={15} />}
+              <span>{summary.lines.map((line) => <span key={line} style={{ display: 'block' }}>{line}</span>)}</span>
+            </div>
+          )
+          : (
+            <div className="cp-note cp-note-info" role="status">
+              <Info size={15} />
+              <span>The staff are saved for {year.label}. A new offering of {course.code} starts with them.</span>
+            </div>
+          )}
+        <p className="cs-hint">Other terms and the people already on an offering are not changed.</p>
       </Modal>
     )
   }
