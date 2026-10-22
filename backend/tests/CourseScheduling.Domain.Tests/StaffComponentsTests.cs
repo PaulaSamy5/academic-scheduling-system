@@ -83,6 +83,33 @@ public class StaffComponentsTests
         Assert.Contains("tutorials", error);
     }
 
+    // A course's components can change after TAs were assigned, so a TA can be stored with a component the course no longer has
+    // (BUA 305: Lecture + Lab, Omar Khorshed stored with Tutorial). The assignment dialog must send only what the course offers.
+    [Fact]
+    public void A_TA_stored_with_a_component_the_course_no_longer_has_is_saved_once_only_the_usable_part_is_sent()
+    {
+        // What the old dialog sent: the stored Tutorial next to the Lab, which the course refuses.
+        Assert.False(StaffComponents.TryNormalize(StaffRole.TeachingAssistant, [SessionType.Tutorial, SessionType.Lab], LecLab, out _, out var error));
+        Assert.Contains("tutorials / sections", error);
+
+        // What the dialog sends now: the same person with the unusable component left out.
+        Assert.True(StaffComponents.TryNormalize(StaffRole.TeachingAssistant, [SessionType.Lab], LecLab, out var set, out error));
+        Assert.Equal(TeachingComponents.Lab, set);
+        Assert.Null(error);
+    }
+
+    // An empty choice is not a way to leave a component out: the server reads "nothing chosen" as "every component the course has".
+    // That is why the dialog never sends an empty list for a TA and asks the person to decide instead.
+    [Theory]
+    [InlineData(TeachingComponents.Lecture | TeachingComponents.Lab, TeachingComponents.Lab)]
+    [InlineData(TeachingComponents.Lecture | TeachingComponents.Tutorial, TeachingComponents.Tutorial)]
+    [InlineData(TeachingComponents.Lecture | TeachingComponents.Tutorial | TeachingComponents.Lab, TeachingComponents.Tutorial | TeachingComponents.Lab)]
+    public void An_empty_choice_for_a_TA_becomes_every_component_the_course_has(TeachingComponents course, TeachingComponents expected)
+    {
+        Assert.True(StaffComponents.TryNormalize(StaffRole.TeachingAssistant, [], course, out var set, out _));
+        Assert.Equal(expected, set);
+    }
+
     [Fact]
     public void A_TA_cannot_teach_Lectures()
     {

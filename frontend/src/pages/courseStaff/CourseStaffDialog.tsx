@@ -6,6 +6,7 @@ import { keys, useApiMutation, useStaff } from '../../api/hooks'
 import { COMPONENT_LABEL, typesOffered, type Course, type CourseYearStaff, type OfferingSync, type SessionType, type StaffRole, type YearStaff } from '../../api/types'
 import StaffCombobox, { initialsOf } from '../../components/StaffCombobox'
 import { ErrorNotice, Modal, Spinner } from '../../components/ui'
+import { chooseComponent, excludedComponents, needingDecision, partlyExcluded, supportedComponents, toSavePayload } from './staffComponents'
 import './course-staff.css'
 
 interface Entry {
@@ -51,6 +52,12 @@ export default function CourseStaffDialog({ course, year, record, onClose }: {
   const pendingLeft = (record?.pending ?? []).filter((p) => !taken.has(p.staffId))
   const needsPrimary = doctors.length > 0 && !doctors.some((d) => d.isPrimary)
 
+  // A TA can be saved with a component the course no longer has. It is never sent (the server would refuse it) and never dropped
+  // quietly: a person who keeps another component gets a warning, and a person left with nothing must be given one (or removed).
+  const excluded = excludedComponents(entries, courseTypes)
+  const undecided = needingDecision(excluded)
+  const partlyLeftOut = partlyExcluded(excluded)
+
   // ── editing the list ────────────────────────────────────────────────────
   const addDoctor = (id: number) => {
     const s = allStaff.find((x) => x.id === id)
@@ -73,14 +80,17 @@ export default function CourseStaffDialog({ course, year, record, onClose }: {
   const removeTa = (staffId: number, type: SessionType) => setEntries((prev) => prev.flatMap((e) => {
     if (e.staffId !== staffId) return [e]
     const left = e.components.filter((c) => c !== type)
-    return left.length ? [{ ...e, components: left }] : []
+    // Someone left with only a component the course does not have is not teaching anything here any more.
+    return supportedComponents(left, courseTypes).length ? [{ ...e, components: left }] : []
   }))
+  // For a TA whose saved components are all unusable here: give exactly the chosen one (the unusable ones are not carried along).
+  const chooseTa = (staffId: number, type: SessionType) => setEntries((prev) => prev.map((e) => (e.staffId === staffId ? chooseComponent(e, type, courseTypes) : e)))
+  const removeEntry = (staffId: number) => setEntries((prev) => prev.filter((e) => e.staffId !== staffId))
 
   // ── saving ──────────────────────────────────────────────────────────────
   const save = useApiMutation(
-    () => api.put<YearStaff[]>(`/api/courses/${course.id}/year-staff/${year.id}`, {
-      staff: entries.map((e) => ({ staffId: e.staffId, isPrimaryDoctor: e.role === 'Doctor' ? e.isPrimary : undefined, components: e.components })),
-    }),
+    // Only components the course offers are sent; nothing is written until Save is pressed.
+    () => api.put<YearStaff[]>(`/api/courses/${course.id}/year-staff/${year.id}`, toSavePayload(entries, courseTypes)),
     [keys.yearStaff(year.id)],
   )
 
@@ -104,7 +114,8 @@ export default function CourseStaffDialog({ course, year, record, onClose }: {
 
   // Staff recognised from the offerings are only a starting point until saved, so saving them is a change in itself.
   const changed = useMemo(() => JSON.stringify(entries.map((e) => [e.staffId, e.isPrimary, [...e.components].sort()]).sort()) !== JSON.stringify(initial.map(fromYearStaff).map((e) => [e.staffId, e.isPrimary, [...e.components].sort()]).sort()), [entries, initial])
-  const dirty = recognized || changed
+  // Leaving out a component the course does not have is itself a change the person confirms by pressing Save.
+  const dirty = recognized || changed || excluded.length > 0
 
   // ── the saved stage: offer to add what the offerings are missing, or finish ──
   if (stage === 'saved') {
@@ -168,7 +179,7 @@ export default function CourseStaffDialog({ course, year, record, onClose }: {
       onClose={onClose}
       footer={<>
         <button className="btn" onClick={onClose}>Cancel</button>
-        <button className="btn btn-primary" disabled={!dirty || needsPrimary || save.isPending} onClick={() => void doSave().catch(() => undefined)}>
+        <button className="btn btn-primary" disabled={!dirty || needsPrimary || undecided.length > 0 || save.isPending} onClick={() => void doSave().catch(() => undefined)}>
           <Check size={15} aria-hidden="true" /> {save.isPending ? 'Saving…' : 'Save'}
         </button>
       </>}
@@ -189,10 +200,23 @@ export default function CourseStaffDialog({ course, year, record, onClose }: {
         </div>
       )}
 
-      {(pendingLeft.length > 0 || needsPrimary) && (
+      {(pendingLeft.length > 0 || needsPrimary || undecided.length > 0) && (
         <section className="cs-section cs-review" aria-label="Needs your review">
-          <h3 className="cd-section-label">Needs your review <span className="cs-badge cs-badge-warn">{pendingLeft.length + (needsPrimary ? 1 : 0)}</span></h3>
+          <h3 className="cd-section-label">Needs your review <span className="cs-badge cs-badge-warn">{pendingLeft.length + undecided.length + (needsPrimary ? 1 : 0)}</span></h3>
           <p className="cs-hint">The existing records do not settle these, so nothing was guessed. Decide each one; a person you leave out is not added to {year.label}'s staff.</p>
+          {undecided.map((u) => (
+            <div key={`undecided-${u.staffId}`} className="cs-pending" role="group" aria-label={`${u.fullName} has no component on this course`}>
+              <span className="cs-avatar" aria-hidden="true">{initialsOf(u.fullName)}</span>
+              <span className="cs-who">
+                <strong>{u.fullName}</strong>
+                <small>Saved as teaching {u.excluded.map((c) => COMPONENT_LABEL[c]).join(' and ')}, which {course.code} does not have. Choose what they teach here, or remove them. Nothing changes until you press Save.</small>
+              </span>
+              <span className="cs-choices" role="group" aria-label={`What ${u.fullName} teaches`}>
+                {taTypes.map((t) => <button key={t} type="button" className="cs-choice" aria-label={`${u.fullName} teaches ${COMPONENT_LABEL[t]}`} onClick={() => chooseTa(u.staffId, t)}>{t === 'Tutorial' ? 'Tutorial' : 'Lab'}</button>)}
+                <button type="button" className="cs-choice" aria-label={`Remove ${u.fullName}`} onClick={() => removeEntry(u.staffId)}>Remove</button>
+              </span>
+            </div>
+          ))}
           {needsPrimary && (
             <div className="cs-pending">
               <span className="cs-who"><strong>Primary Doctor</strong><small>{record?.primaryReason ?? 'Choose which Doctor is primary.'} Press the star next to a Doctor below.</small></span>
@@ -220,6 +244,18 @@ export default function CourseStaffDialog({ course, year, record, onClose }: {
             )
           })}
         </section>
+      )}
+
+      {partlyLeftOut.length > 0 && (
+        <div className="cp-note cp-note-warn" role="alert">
+          <AlertTriangle size={15} />
+          <span>
+            <strong>Not saved: {partlyLeftOut.map((p) => `${p.fullName} (${p.excluded.map((c) => COMPONENT_LABEL[c]).join(', ')})`).join('; ')}.</strong>{' '}
+            {course.code} does not have {partlyLeftOut.some((p) => p.excluded.length > 1) ? 'these components' : 'this component'}, so
+            {partlyLeftOut.length > 1 ? ' they are ' : ' it is '}left out when you press Save. Nothing is changed until then. To keep
+            {partlyLeftOut.length > 1 ? ' them' : ' it'}, add the component to the course first.
+          </span>
+        </div>
       )}
 
       <section className="cs-section" aria-label="Doctors">
@@ -254,7 +290,7 @@ export default function CourseStaffDialog({ course, year, record, onClose }: {
             {here.map((e) => (
               <div key={e.staffId} className="cs-row">
                 <span className="cs-avatar" aria-hidden="true">{initialsOf(e.fullName)}</span>
-                <span className="cs-who"><strong>{e.fullName}</strong>{e.components.length > 1 && <small>Also teaches {e.components.filter((c) => c !== t).map((c) => COMPONENT_LABEL[c]).join(', ')}</small>}</span>
+                <span className="cs-who"><strong>{e.fullName}</strong>{e.components.length > 1 && <small>Also teaches {e.components.filter((c) => c !== t).map((c) => (courseTypes.includes(c) ? COMPONENT_LABEL[c] : `${COMPONENT_LABEL[c]} (not on this course, left out when you save)`)).join(', ')}</small>}</span>
                 {!e.isActive && <span className="cs-flag">Inactive</span>}
                 <button type="button" className="cs-remove" aria-label={`Remove ${e.fullName} from ${COMPONENT_LABEL[t]}`} title={`Remove from ${COMPONENT_LABEL[t]}`} onClick={() => removeTa(e.staffId, t)}><X size={15} /></button>
               </div>
