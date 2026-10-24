@@ -116,7 +116,7 @@
 .cp-col-comp { width: 270px; }
 .cp-col-staff { width: 250px; }
 .cp-th-year { display: block; margin-top: 1px; font-size: 10px; font-weight: 600; letter-spacing: 0.03em; text-transform: none; color: var(--text-faint); }
-.cp-col-length { width: 96px; }
+.cp-col-length { width: 136px; }
 .cp-col-status { width: 112px; }
 .cp-table th {
   padding: 11px 16px;
@@ -130,6 +130,15 @@
   border-bottom: 1px solid var(--border);
   white-space: nowrap;
 }
+.cp-th-header-inner {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.cp-th-icon {
+  color: var(--accent);
+  opacity: 0.85;
+}
 .cp-table td { padding: 12px 16px; border-bottom: 1px solid var(--border); vertical-align: middle; }
 .cp-table tbody tr { transition: background 0.1s; }
 .cp-table tbody tr:hover { background: color-mix(in srgb, var(--surface-2) 70%, transparent); }
@@ -141,7 +150,62 @@
 .cp-course { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .cp-code { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; letter-spacing: 0.01em; color: var(--text); }
 .cp-name { font-size: 12.5px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cp-length { font-size: 12.5px; color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Modern lecture duration badge */
+.cp-lecture-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 25px;
+  padding: 0 7px 0 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface-2));
+  border: 1px solid color-mix(in srgb, var(--accent) 18%, var(--border));
+  color: var(--text);
+  font-size: 12px;
+  white-space: nowrap;
+  transition: all 0.14s ease;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+.cp-lecture-badge:hover {
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface-2));
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
+  transform: translateY(-1px);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+}
+.cp-lecture-badge-icon {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+.cp-lecture-badge-min {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+.cp-lecture-badge-periods {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
+  padding: 0 4px;
+  height: 16px;
+  line-height: 14px;
+  border-radius: 4px;
+  letter-spacing: 0.02em;
+}
+.cp-table tr.inactive .cp-lecture-badge {
+  opacity: 0.55;
+  background: var(--surface-2);
+  border-color: var(--border);
+}
+.cp-table tr.inactive .cp-lecture-badge-icon,
+.cp-table tr.inactive .cp-lecture-badge-periods {
+  color: var(--text-faint);
+  background: none;
+  border-color: transparent;
+}
 
 .cp-status { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
 .cp-status::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }

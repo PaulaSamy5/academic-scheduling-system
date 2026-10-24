@@ -799,18 +799,47 @@ function Catalogue() {
   const [copying, setCopying] = useState(false)
   const [query, setQuery] = useState('')
   const [componentFilter, setComponentFilter] = useState<ComponentFilter>('all')
+  const [durationFilter, setDurationFilter] = useState<'all' | number>('all')
   const [editing, setEditing] = useState<Course | 'new' | null>(null)
   const [showImport, setShowImport] = useState(false)
   const [deleting, setDeleting] = useState<Course | null>(null)
 
-  // Search and the components filter work together: a course has to pass both.
+  const durationOptions = useMemo(() => {
+    const periods = new Set<number>()
+    for (const c of courses) {
+      if (typeof c.lecturePeriods === 'number') periods.add(c.lecturePeriods)
+    }
+    if (periods.size <= 1) {
+      periods.add(2)
+      periods.add(3)
+    }
+    return Array.from(periods)
+      .sort((a, b) => a - b)
+      .map((p) => {
+        const count = courses.filter((c) => (c.lecturePeriods ?? 2) === p).length
+        return {
+          periods: p,
+          minutes: minutesFor(p),
+          label: `${minutesFor(p)} min`,
+          title: `${p} period${p > 1 ? 's' : ''} · ${minutesFor(p)} minutes (${count} course${count !== 1 ? 's' : ''})`,
+          count,
+        }
+      })
+  }, [courses])
+
+  // Search and the filters work together: a course has to pass all active filters.
   const filtered = useMemo(
-    () => courses.filter((c) => matchesCourse(c.code, c.name, query) && matchesComponentFilter(c, componentFilter)),
-    [courses, query, componentFilter],
+    () =>
+      courses.filter(
+        (c) =>
+          matchesCourse(c.code, c.name, query) &&
+          matchesComponentFilter(c, componentFilter) &&
+          (durationFilter === 'all' || (c.lecturePeriods ?? 2) === durationFilter),
+      ),
+    [courses, query, componentFilter, durationFilter],
   )
   const searching = query.trim().length > 0
-  const filtering = componentFilter !== 'all'
-  const activeFilter = COMPONENT_FILTERS.find((f) => f.value === componentFilter)!
+  const filtering = componentFilter !== 'all' || durationFilter !== 'all'
 
   return (
     <div className="stack">
@@ -836,6 +865,32 @@ function Catalogue() {
             </button>
           ))}
         </div>
+        <div className="cp-filter cp-filter-duration" role="group" aria-label="Filter by lecture length">
+          <Clock size={14} aria-hidden="true" />
+          <button
+            type="button"
+            className={durationFilter === 'all' ? 'on' : ''}
+            aria-pressed={durationFilter === 'all'}
+            aria-label="All lecture durations"
+            title="All lecture durations"
+            onClick={() => setDurationFilter('all')}
+          >
+            All times
+          </button>
+          {durationOptions.map((opt) => (
+            <button
+              key={opt.periods}
+              type="button"
+              className={durationFilter === opt.periods ? 'on' : ''}
+              aria-pressed={durationFilter === opt.periods}
+              aria-label={opt.title}
+              title={opt.title}
+              onClick={() => setDurationFilter(opt.periods)}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
         <span className="cp-count" aria-live="polite">
           {isLoading ? '' : searching || filtering ? `${filtered.length} of ${courses.length} courses` : `${courses.length} course${courses.length === 1 ? '' : 's'}`}
         </span>
@@ -856,11 +911,12 @@ function Catalogue() {
               </div>
             </EmptyState>
           ) : (
-            <EmptyState icon={<Search />} title={searching ? `No course matches \u201c${query.trim()}\u201d${filtering ? ` with \u201c${activeFilter.label}\u201d` : ''}` : `No course is set to \u201c${activeFilter.label}\u201d`}>
-              {searching ? 'Try a code like ACC 201, or part of the name.' : 'A course gets its components in the course form: edit a course to change them.'}
+            <EmptyState icon={<Search />} title={searching ? `No course matches \u201c${query.trim()}\u201d${filtering ? ` with active filters` : ''}` : `No course matches the selected filters`}>
+              {searching ? 'Try a code like ACC 201, or part of the name.' : 'Change or reset the filters to see courses.'}
               <div className="cp-empty-actions">
                 {searching && <button className="btn" onClick={() => setQuery('')}>Clear search</button>}
-                {filtering && <button className="btn" onClick={() => setComponentFilter('all')}>Show all courses</button>}
+                {componentFilter !== 'all' && <button className="btn" onClick={() => setComponentFilter('all')}>Show all components</button>}
+                {durationFilter !== 'all' && <button className="btn" onClick={() => setDurationFilter('all')}>Show all durations</button>}
               </div>
             </EmptyState>
           )}
@@ -874,7 +930,12 @@ function Catalogue() {
                   <th className="cp-col-course">Course</th>
                   <th className="cp-col-comp">Teaching components</th>
                   <th className="cp-col-staff">Teaching staff{year && <small className="cp-th-year">{year.label}</small>}</th>
-                  <th className="cp-col-length">Lecture</th>
+                  <th className="cp-col-length">
+                    <span className="cp-th-header-inner">
+                      <Clock size={12} className="cp-th-icon" aria-hidden="true" />
+                      <span>Lecture</span>
+                    </span>
+                  </th>
                   <th className="cp-col-status">Status</th>
                   <th className="cp-col-actions"><span className="cp-sr">Actions</span></th>
                 </tr>
@@ -893,7 +954,16 @@ function Catalogue() {
                     </td>
                     <td className="cp-col-comp"><ComponentBadges components={c.components} /></td>
                     <td className="cp-col-staff"><StaffSummary course={c} record={staffByCourse.get(c.id)} /></td>
-                    <td className="cp-col-length"><span className="cp-length">{minutesFor(c.lecturePeriods)} min</span></td>
+                    <td className="cp-col-length">
+                      <div
+                        className="cp-lecture-badge"
+                        title={`${c.lecturePeriods ?? 2} period${(c.lecturePeriods ?? 2) !== 1 ? 's' : ''} · ${minutesFor(c.lecturePeriods ?? 2)} minutes`}
+                      >
+                        <Clock size={12} className="cp-lecture-badge-icon" aria-hidden="true" />
+                        <span className="cp-lecture-badge-min">{minutesFor(c.lecturePeriods ?? 2)} min</span>
+                        <span className="cp-lecture-badge-periods">{c.lecturePeriods ?? 2}p</span>
+                      </div>
+                    </td>
                     <td className="cp-col-status">
                       {c.isActive ? <span className="cp-status cp-status-on">Active</span> : <span className="cp-status cp-status-off">Inactive</span>}
                     </td>
