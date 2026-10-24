@@ -895,9 +895,35 @@ function Catalogue() {
           {isLoading ? '' : searching || filtering ? `${filtered.length} of ${courses.length} courses` : `${courses.length} course${courses.length === 1 ? '' : 's'}`}
         </span>
         <span className="spacer" />
-        {years.length > 1 && <button className="btn" onClick={() => setCopying(true)} title="Copy every course's Doctors and TAs from one academic year to another"><Copy size={16} /> Copy staff</button>}
-        <button className="btn" onClick={() => setShowImport(true)}><FileSpreadsheet size={16} /> Bulk import</button>
-        <button className="btn btn-primary" onClick={() => setEditing('new')}><Plus size={16} /> Add course</button>
+        <div className="cp-actions">
+          {years.length > 1 && (
+            <button
+              type="button"
+              className="cp-btn cp-btn-secondary"
+              onClick={() => setCopying(true)}
+              title="Copy every course's Doctors and TAs from one academic year to another"
+            >
+              <Copy size={15} />
+              <span>Copy staff</span>
+            </button>
+          )}
+          <button
+            type="button"
+            className="cp-btn cp-btn-secondary"
+            onClick={() => setShowImport(true)}
+          >
+            <FileSpreadsheet size={15} />
+            <span>Bulk import</span>
+          </button>
+          <button
+            type="button"
+            className="cp-btn cp-btn-primary"
+            onClick={() => setEditing('new')}
+          >
+            <Plus size={16} strokeWidth={2.4} />
+            <span>Add course</span>
+          </button>
+        </div>
       </div>
       <ErrorNotice error={error} />
       {isLoading ? <CatalogueSkeleton /> : filtered.length === 0 ? (
