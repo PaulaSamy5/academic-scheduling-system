@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { CircleAlert, CircleCheck, Info, LoaderCircle, TriangleAlert, X } from 'lucide-react'
+import { Check, CircleAlert, CircleCheck, Info, LoaderCircle, TriangleAlert, X } from 'lucide-react'
 import type { SchedulingIssue, SessionType } from '../api/types'
 import { countsAsEdit, escapeAction } from './modalDismiss'
 
@@ -127,6 +127,68 @@ export function Segmented<T extends string | number>({
   )
 }
 
+export interface StatusToggleOption<T> {
+  value: T
+  label: ReactNode
+  color?: 'active' | 'inactive' | 'danger' | 'warning'
+  title?: string
+}
+
+/**
+ * Modern SaaS Status Control for Active/Inactive/Disabled/Archived states.
+ * Provides clear visual dots, semantic color states, smooth transitions, and accessible focus.
+ */
+export function StatusToggle<T extends string | number | boolean>({
+  value,
+  onChange,
+  options,
+  disabled,
+  ariaLabel = 'Status',
+  className,
+}: {
+  value: T
+  onChange: (value: T) => void
+  options?: StatusToggleOption<T>[]
+  disabled?: boolean
+  ariaLabel?: string
+  className?: string
+}) {
+  const defaultOptions: StatusToggleOption<T>[] = [
+    { value: true as unknown as T, label: 'Active', color: 'active' },
+    { value: false as unknown as T, label: 'Inactive', color: 'inactive' },
+  ]
+  const opts = options ?? defaultOptions
+
+  return (
+    <div
+      className={`status-toggle ${disabled ? 'disabled' : ''} ${className ?? ''}`}
+      role="radiogroup"
+      aria-label={ariaLabel}
+    >
+      {opts.map((o) => {
+        const isSelected = o.value === value
+        const color = o.color ?? (o.value === true || o.value === 'active' ? 'active' : 'inactive')
+        return (
+          <button
+            key={String(o.value)}
+            type="button"
+            role="radio"
+            aria-checked={isSelected}
+            title={o.title}
+            className={`status-toggle-item ${isSelected ? `on status-${color}` : ''}`}
+            disabled={disabled}
+            onClick={() => onChange(o.value)}
+          >
+            <span className={`status-toggle-dot dot-${color} ${isSelected ? 'on' : ''}`} aria-hidden="true" />
+            <span className="status-toggle-label">{o.label}</span>
+            {isSelected && <Check size={11} strokeWidth={3} className="status-toggle-check" aria-hidden="true" />}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
 export const TypeBadge = ({ type }: { type: SessionType }) => <span className={`badge badge-type type-${type}`}>{type}</span>
 
 export function Spinner({ label = 'Loading…' }: { label?: string }) {
@@ -135,6 +197,37 @@ export function Spinner({ label = 'Loading…' }: { label?: string }) {
       <LoaderCircle size={20} className="spin" style={{ animation: 'spin 1s linear infinite' }} />
       <span>{label}</span>
       <style>{'@keyframes spin { to { transform: rotate(360deg) } }'}</style>
+    </div>
+  )
+}
+
+/** A shimmering placeholder for a table-like list that is still loading, shaped roughly like the rows it will become. */
+export function SkeletonRows({ count = 6, label = 'Loading…' }: { count?: number; label?: string }) {
+  return (
+    <div className="card" role="status" aria-label={label}>
+      <div className="skeleton-head" />
+      {Array.from({ length: count }, (_, i) => (
+        <div key={i} className="skeleton-row">
+          <span className="skeleton-block" style={{ width: 70 + (i % 3) * 10 }} />
+          <span className="skeleton-block" style={{ width: `${30 + ((i * 7) % 25)}%` }} />
+          <span className="skeleton-block" style={{ width: 150 }} />
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/** A shimmering placeholder for a card grid that is still loading (e.g. an offering or room grid). */
+export function SkeletonCards({ count = 6, label = 'Loading…' }: { count?: number; label?: string }) {
+  return (
+    <div className="skeleton-cards" role="status" aria-label={label}>
+      {Array.from({ length: count }, (_, i) => (
+        <div key={i} className="card skeleton-card">
+          <span className="skeleton-block" style={{ width: '45%', height: 14 }} />
+          <span className="skeleton-block" style={{ width: `${65 + (i % 3) * 10}%` }} />
+          <span className="skeleton-block" style={{ width: '55%' }} />
+        </div>
+      ))}
     </div>
   )
 }

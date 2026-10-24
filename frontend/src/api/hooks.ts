@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from './client'
+import { useToast } from '../components/toast'
 import type {
   AcademicYear,
   Course,
@@ -99,14 +100,19 @@ export const useTimetable = (termId: number | undefined) =>
  *
  *  With `refreshInBackground` the mutation is finished (and `onAfterInvalidate` runs) as soon as the server has answered; the
  *  invalidated queries still refetch, but the person is not kept waiting for lists they are not looking at. Use it only when the
- *  follow-up needs nothing but the response, such as a confirmation built from what the server returned. */
+ *  follow-up needs nothing but the response, such as a confirmation built from what the server returned.
+ *
+ *  `successMessage` fires a green toast once the mutation (and its invalidation, unless backgrounded) has finished — a string,
+ *  or a function of the result/input when the message needs to name what was saved. Omit it for actions that already give
+ *  their own feedback (e.g. closing a dialog that shows the new state) or that are too frequent/minor to announce. */
 export function useApiMutation<TInput, TResult = unknown>(
   fn: (input: TInput) => Promise<TResult>,
   invalidate: readonly (readonly unknown[])[],
   onAfterInvalidate?: (result: TResult, input: TInput) => void,
-  options?: { refreshInBackground?: boolean },
+  options?: { refreshInBackground?: boolean; successMessage?: string | ((result: TResult, input: TInput) => string) },
 ) {
   const client = useQueryClient()
+  const toast = useToast()
   return useMutation({
     mutationFn: fn,
     onSuccess: async (result, input) => {
@@ -118,6 +124,9 @@ export function useApiMutation<TInput, TResult = unknown>(
       }
 
       onAfterInvalidate?.(result, input)
+      if (options?.successMessage) {
+        toast.success(typeof options.successMessage === 'function' ? options.successMessage(result, input) : options.successMessage)
+      }
     },
   })
 }

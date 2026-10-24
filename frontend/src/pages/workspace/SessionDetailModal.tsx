@@ -38,6 +38,7 @@ import {
 } from 'lucide-react'
 import { ApiError } from '../../api/client'
 import { keys, offeringsApi, schedulingApi, useGroups, useStaff } from '../../api/hooks'
+import { useToast } from '../../components/toast'
 import { useTermSelection } from '../../state/TermContext'
 import type {
   SchedulingIssue,
@@ -195,6 +196,7 @@ function ViewPane({
   onDeleted: () => void
 }) {
   const client = useQueryClient()
+  const toast = useToast()
   const [confirming, setConfirming] = useState(false)
   const [removing, setRemoving] = useState(false)
   const [error, setError] = useState<unknown>(null)
@@ -213,6 +215,7 @@ function ViewPane({
         client.invalidateQueries({ queryKey: keys.offerings(termId) }),
         client.invalidateQueries({ queryKey: ['week', termId] }),
       ])
+      toast.success(`${session.courseCode} removed from the timetable`)
       onDeleted()
     } catch (e) {
       setError(e)
@@ -401,6 +404,7 @@ function EditPane({
   onSaved: () => void
 }) {
   const client = useQueryClient()
+  const toast = useToast()
   const composition = useMemo(() => compositionFromSession(session), [session])
   const { year } = useTermSelection()
   const { data: yearGroups = [] } = useGroups(year?.id)
@@ -462,6 +466,7 @@ function EditPane({
         client.invalidateQueries({ queryKey: ['week', termId] }),
         client.invalidateQueries({ queryKey: ['check', termId] }),
       ])
+      toast.success(`${session.courseCode} session saved`)
       onSaved()
     } catch (error) {
       if (error instanceof ApiError && error.issues.length) setRejected(error.issues)

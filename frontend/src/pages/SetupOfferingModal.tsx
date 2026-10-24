@@ -70,6 +70,8 @@ export default function SetupOfferingModal({ offering, term, onClose }: Props) {
   const removeOffering = useApiMutation(
     () => api.del(`/api/offerings/${offering.id}`),
     invalidate,
+    undefined,
+    { successMessage: `${offering.courseCode} stopped for ${term.label}` },
   )
 
   async function handleStop() {
@@ -338,11 +340,15 @@ function AudienceSection({
         level,
       }),
     invalidate,
+    undefined,
+    { successMessage: 'Audience added' },
   )
 
   const removeAudience = useApiMutation(
     (id: number) => api.del(`/api/offerings/${offering.id}/audiences/${id}`),
     invalidate,
+    undefined,
+    { successMessage: 'Audience removed' },
   )
 
   const resetForm = () => {
@@ -526,13 +532,23 @@ function TeachingTeamSection({
 }) {
   const { data: staff = [] } = useStaff()
 
-  const addStaff = useApiMutation((staffId: number) => api.post(`/api/offerings/${offering.id}/staff`, { staffId }), invalidate)
+  const addStaff = useApiMutation(
+    (staffId: number) => api.post(`/api/offerings/${offering.id}/staff`, { staffId }),
+    invalidate,
+    undefined,
+    { successMessage: (_, staffId) => `${staff.find((s) => s.id === staffId)?.fullName ?? 'Staff member'} added to the teaching team` },
+  )
   // The primary Doctor is optional (R-STF-09): the star chooses one, and pressing it again on the primary clears it.
   const makePrimary = useApiMutation(
     ({ id, clear }: { id: number; clear: boolean }) => (clear ? api.del(`/api/offerings/${offering.id}/staff/${id}/primary`) : api.put(`/api/offerings/${offering.id}/staff/${id}/primary`)),
     invalidate,
   )
-  const removeStaff = useApiMutation((id: number) => api.del(`/api/offerings/${offering.id}/staff/${id}`), invalidate)
+  const removeStaff = useApiMutation(
+    (id: number) => api.del(`/api/offerings/${offering.id}/staff/${id}`),
+    invalidate,
+    undefined,
+    { successMessage: (_, id) => `${offering.staff.find((s) => s.id === id)?.fullName ?? 'Staff member'} removed from the teaching team` },
+  )
   // What a TA teaches here (R-STF-18): it decides whose name a Tutorial or Lab card starts with.
   const setComponents = useApiMutation(({ id, components }: { id: number; components: SessionType[] }) => api.put(`/api/offerings/${offering.id}/staff/${id}/components`, { components }), invalidate)
 

@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { StopCircle, Trash2, BookOpen, CalendarDays, ChevronRight, Info, Download, FileSpreadsheet, Copy, Library, ListFilter, Pencil, Plus, Search, Star, Users, UploadCloud, X, XCircle, AlertTriangle, Check, CheckCircle2 } from 'lucide-react'
+import { StopCircle, Trash2, BookOpen, CalendarDays, ChevronDown, ChevronRight, ChevronUp, Clock, Info, Download, FileSpreadsheet, Copy, Library, ListFilter, Pencil, Plus, Search, Star, Users, UploadCloud, X, XCircle, AlertTriangle, Check, CheckCircle2 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { api, errorMessage } from '../api/client'
 import { courseAvailability, describeAudience, type AudienceScope } from '../api/audienceRules'
 import { keys, useApiMutation, useCourses, useOfferings, usePrograms, useSections, useYearStaff } from '../api/hooks'
 import { COMPONENT_LABEL, LEVELS, minutesFor, typesOffered, type Audience, type ComponentImpact, type Course, type CourseImportResult, type Offering, type Program, type Section, type SessionType, type Term } from '../api/types'
 import { specializationsForDepartment } from '../api/specializationScope'
-import { EmptyState, ErrorNotice, Field, Modal, Segmented, Spinner } from '../components/ui'
+import { EmptyState, ErrorNotice, Field, Modal, SkeletonCards, Spinner, StatusToggle } from '../components/ui'
 import { ComponentBadges, ComponentPicker } from '../components/TeachingComponents'
+import { useToast } from '../components/toast'
 import { useTermSelection } from '../state/TermContext'
 import { intParam, useUrlParams } from '../state/useUrlParams'
 import SetupOfferingModal from './SetupOfferingModal'
@@ -217,7 +218,7 @@ function TermOfferings() {
       <ReuseStaffBanner term={term} />
 
       {isLoading ? (
-        <Spinner />
+        <SkeletonCards count={6} label="Loading courses for this term" />
       ) : searching ? (
         <SearchResults offerings={offerings} query={q} onSetup={setSetupId} />
       ) : nav === null ? (
@@ -436,7 +437,9 @@ function SpecializationGrid({ nav, offerings, courses, programs, sections, onOpe
 /** Same action as "Stop offering" in the Set up dialog: removes the course's offering for this term. The backend
  *  refuses while any of its sessions are on the timetable, and the reason is shown here. */
 function StopOfferingDialog({ offering, term, onClose }: { offering: Offering; term: Term; onClose: () => void }) {
-  const remove = useApiMutation(() => api.del(`/api/offerings/${offering.id}`), [keys.offerings(term.id)])
+  const remove = useApiMutation(() => api.del(`/api/offerings/${offering.id}`), [keys.offerings(term.id)], undefined, {
+    successMessage: `${offering.courseCode} stopped for ${term.label}`,
+  })
   const { lecture, tutorial, lab } = offering.scheduledSessions
   const sessions = lecture + tutorial + lab
   const audiences = offering.audiences.map(describeAudience)
@@ -533,6 +536,8 @@ function CourseGrid({ term, nav, offerings, courses, programs, sections, onSetup
       courseId, programId: nav.programId, sectionId: nav.sectionId, specializationId: nav.specializationId, level: nav.level,
     }),
     [keys.offerings(term.id)],
+    undefined,
+    { successMessage: (o) => `${o.courseCode} offered for ${term.label}` },
   )
 
   const list = courses
@@ -929,6 +934,97 @@ function CatalogueSkeleton() {
   )
 }
 
+function LectureLengthPicker({
+  value,
+  onChange,
+}: {
+  value: number
+  onChange: (n: number) => void
+}) {
+  const [showExtended, setShowExtended] = useState(value > 4)
+  const primaryOptions = [
+    { periods: 1, label: '1 Period', tag: null },
+    { periods: 2, label: '2 Periods', tag: 'Standard' },
+    { periods: 3, label: '3 Periods', tag: null },
+    { periods: 4, label: '4 Periods', tag: null },
+  ]
+  const extendedOptions = [5, 6, 7]
+
+  return (
+    <div className="ll-picker" role="radiogroup" aria-label="Length of one lecture">
+      <div className="ll-cards-grid">
+        {primaryOptions.map((opt) => {
+          const isSelected = value === opt.periods
+          return (
+            <button
+              key={opt.periods}
+              type="button"
+              role="radio"
+              aria-checked={isSelected}
+              className={`ll-card ${isSelected ? 'on' : ''}`}
+              onClick={() => onChange(opt.periods)}
+            >
+              <div className="ll-card-head">
+                <span className="ll-card-title">{opt.label}</span>
+                <span className="ll-card-radio">
+                  {isSelected && <Check size={10} strokeWidth={3} />}
+                </span>
+              </div>
+              <div className="ll-card-time">
+                <Clock size={11} />
+                <span>{opt.periods * 50} min</span>
+              </div>
+              <div className="ll-card-blocks" aria-hidden="true">
+                {[1, 2, 3, 4].map((b) => (
+                  <span
+                    key={b}
+                    className={`ll-block ${b <= opt.periods ? 'filled' : ''}`}
+                  />
+                ))}
+              </div>
+              {opt.tag && <span className="ll-card-tag">{opt.tag}</span>}
+            </button>
+          )
+        })}
+      </div>
+
+      <div className="ll-extended-wrap">
+        <button
+          type="button"
+          className="ll-extended-toggle"
+          onClick={() => setShowExtended((prev) => !prev)}
+        >
+          {showExtended ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+          <span>{showExtended ? 'Hide extended lengths' : 'More period options (5–7 periods)'}</span>
+        </button>
+
+        {showExtended && (
+          <div className="ll-extended-chips">
+            {extendedOptions.map((n) => {
+              const isSelected = value === n
+              return (
+                <button
+                  key={n}
+                  type="button"
+                  className={`ll-chip ${isSelected ? 'on' : ''}`}
+                  onClick={() => onChange(n)}
+                >
+                  {n} periods · {n * 50} min
+                </button>
+              )
+            })}
+          </div>
+        )}
+      </div>
+
+      <div className="ll-hint">
+        <Info size={12} />
+        <span>50 minutes per period. Labs are always 100 min (2 periods) and tutorials 50 min (1 period).</span>
+      </div>
+    </div>
+  )
+}
+
 function CourseDialog({ course, onClose }: { course: Course | null; onClose: () => void }) {
   const [code, setCode] = useState(course?.code ?? '')
   const [name, setName] = useState(course?.name ?? '')
@@ -959,6 +1055,8 @@ function CourseDialog({ course, onClose }: { course: Course | null; onClose: () 
       ? api.put(`/api/courses/${course.id}`, { code, name, isActive, lecturePeriods, components: chosen, acknowledgeExistingSessions: needsAck && acknowledged ? true : undefined })
       : api.post('/api/courses', { code, name, lecturePeriods, components: chosen })),
     [keys.courses, ['offerings'], ['timetable'], ['week'], ['check']],
+    undefined,
+    { successMessage: course ? `${code} updated` : `${code} added` },
   )
   const canSave = !!code.trim() && !!name.trim() && !save.isPending && impactReady && (!needsAck || acknowledged)
 
@@ -1032,20 +1130,22 @@ function CourseDialog({ course, onClose }: { course: Course | null; onClose: () 
 
       <section className="cd-section" aria-label="Lecture length">
         <h3 className="cd-section-label">Lecture length</h3>
-        {/* Lecture is always one of the components (every course has one), so its length always applies. */}
-        <Field label="Length of one lecture" hint="50 minutes per period. Labs are always 100 min and tutorials 50 min. Applies to lectures placed from now on; saved sessions are not changed.">
-          <select className="select" value={lecturePeriods} onChange={(e) => setLecturePeriods(Number(e.target.value))} aria-label="Lecture length">
-            {[1, 2, 3, 4, 5, 6, 7].map((n) => <option key={n} value={n}>{n} period{n === 1 ? '' : 's'} · {n * 50} minutes</option>)}
-          </select>
-        </Field>
+        <LectureLengthPicker value={lecturePeriods} onChange={setLecturePeriods} />
       </section>
 
       {course && (
         <section className="cd-section" aria-label="Status">
           <h3 className="cd-section-label">Status</h3>
           <div className="cd-status">
-            <Segmented options={[{ value: 'active', label: 'Active' }, { value: 'inactive', label: 'Inactive' }]}
-              value={isActive ? 'active' : 'inactive'} onChange={(v) => setIsActive(v === 'active')} />
+            <StatusToggle
+              value={isActive}
+              onChange={setIsActive}
+              options={[
+                { value: true, label: 'Active', color: 'active' },
+                { value: false, label: 'Inactive', color: 'inactive' },
+              ]}
+              ariaLabel="Course status"
+            />
             <span className="cd-section-hint">Inactive courses can't be offered in new terms. Past timetables keep them.</span>
           </div>
         </section>
@@ -1056,6 +1156,7 @@ function CourseDialog({ course, onClose }: { course: Course | null; onClose: () 
 
 function BulkImportModal({ onClose }: { onClose: () => void }) {
   const queryClient = useQueryClient()
+  const toast = useToast()
   const [file, setFile] = useState<File | null>(null)
   const [isDragActive, setIsDragActive] = useState(false)
   const [isUploading, setIsUploading] = useState(false)
@@ -1078,6 +1179,7 @@ function BulkImportModal({ onClose }: { onClose: () => void }) {
       const res = await api.uploadFile<CourseImportResult>('/api/courses/import', file)
       setResult(res)
       queryClient.invalidateQueries({ queryKey: keys.courses })
+      toast.success(`Import complete: ${res.importedCount} imported, ${res.skippedCount} skipped`)
     } catch (err) {
       setError(errorMessage(err))
     } finally {

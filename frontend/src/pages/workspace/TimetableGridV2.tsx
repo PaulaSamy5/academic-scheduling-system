@@ -16,13 +16,13 @@ export function hideNativeDragImage(e: DragEvent | React.DragEvent) {
 }
 
 const PERIOD_TIMES: Record<number, string> = {
-  1: '8:30',
-  2: '9:30',
-  3: '10:30',
-  4: '11:30',
-  5: '12:30',
-  6: '1:30',
-  7: '2:30',
+  1: '9:00 – 9:50',
+  2: '9:50 – 10:40',
+  3: '10:40 – 11:30',
+  4: '11:30 – 12:30',
+  5: '12:30 – 1:20',
+  6: '1:20 – 2:10',
+  7: '2:10 – 3:00',
 }
 
 const DAY_ABBR: Record<string, string> = {

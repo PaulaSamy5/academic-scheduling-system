@@ -1,0 +1,664 @@
+/* ──────────────────────────────────────────────────────────────────────────
+   Staff Member Dialog (stf-*)
+   Compact version preserving the rich card design without any scrolling.
+   ────────────────────────────────────────────────────────────────────────── */
+
+/* ── Modal Dialog Override ───────────────────────────────────────────────── */
+.modal.stf-modal {
+  width: min(560px, calc(100vw - 28px));
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45), 0 0 0 1px var(--border);
+  position: relative;
+}
+
+.stf-modal .modal-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 18px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+}
+
+.stf-modal .modal-head::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  background: linear-gradient(90deg, var(--accent), #818cf8 60%, transparent);
+}
+
+.stf-header-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.stf-header-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: linear-gradient(135deg, var(--accent-soft), color-mix(in srgb, var(--accent) 20%, transparent));
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  color: var(--accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.stf-header-title {
+  font-size: 15.5px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--text);
+  margin: 0;
+  line-height: 1.2;
+}
+
+.stf-header-subtitle {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  margin: 2px 0 0;
+  line-height: 1.25;
+}
+
+.stf-modal .modal-body {
+  padding: 13px 18px;
+  gap: 10px;
+  overflow-y: visible;
+}
+
+/* ── Compact Live Profile Preview Banner ─────────────────────────────────── */
+.stf-preview-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--surface-2) 65%, transparent);
+  border: 1px solid var(--border);
+}
+
+.stf-preview-avatar-wrap {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.stf-preview-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  font-size: 12px;
+  font-weight: 700;
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.stf-preview-status-dot {
+  position: absolute;
+  bottom: -1px;
+  right: -1px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1.5px solid var(--surface);
+  background: var(--ok);
+}
+
+.stf-preview-status-dot.inactive {
+  background: var(--text-faint);
+}
+
+.stf-preview-meta {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.stf-preview-text {
+  min-width: 0;
+}
+
+.stf-preview-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  line-height: 1.2;
+}
+
+.stf-preview-name.placeholder {
+  color: var(--text-faint);
+  font-style: italic;
+  font-weight: 500;
+}
+
+.stf-preview-email {
+  font-size: 11px;
+  color: var(--text-muted);
+  line-height: 1.2;
+}
+
+.stf-preview-tags {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.stf-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1.5px 6px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.stf-tag-doctor {
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+.stf-tag-ta {
+  background: color-mix(in srgb, var(--tutorial) 15%, transparent);
+  color: var(--tutorial);
+  border: 1px solid color-mix(in srgb, var(--tutorial) 30%, transparent);
+}
+
+.stf-tag-type {
+  background: var(--surface-2);
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+}
+
+/* ── Form Inputs ─────────────────────────────────────────────────────────── */
+.stf-form-section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.stf-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.stf-label-optional {
+  font-size: 10.5px;
+  font-weight: 400;
+  color: var(--text-faint);
+}
+
+.stf-input-container {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.stf-input-icon {
+  position: absolute;
+  left: 10px;
+  color: var(--text-faint);
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.stf-input {
+  width: 100%;
+  height: 33px;
+  padding: 0 10px 0 31px;
+  border-radius: 7px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12.5px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.stf-input::placeholder {
+  color: var(--text-faint);
+}
+
+.stf-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2.5px var(--accent-soft);
+}
+
+.stf-input.stf-input-error {
+  border-color: var(--bad);
+}
+
+.stf-input.stf-input-error:focus {
+  border-color: var(--bad);
+  box-shadow: 0 0 0 2.5px var(--bad-soft);
+}
+
+.stf-input.stf-input-success {
+  border-color: var(--ok);
+}
+
+.stf-input.stf-input-success:focus {
+  border-color: var(--ok);
+  box-shadow: 0 0 0 2.5px var(--ok-soft);
+}
+
+.stf-input-container:focus-within .stf-input-icon {
+  color: var(--accent);
+}
+
+.stf-input-status-icon {
+  position: absolute;
+  right: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.stf-input-status-icon.spin {
+  animation: spin 1s linear infinite;
+  color: var(--accent);
+}
+
+.stf-input-status-icon.success {
+  color: var(--ok);
+}
+
+.stf-input-status-icon.error {
+  color: var(--bad);
+}
+
+/* ── Email Helper & Feedback ─────────────────────────────────────────────── */
+.stf-email-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--text-muted);
+  padding: 3px 8px;
+  background: color-mix(in srgb, var(--surface-2) 75%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  border-radius: 6px;
+  margin-top: 3px;
+}
+
+.stf-email-hint svg {
+  flex-shrink: 0;
+  color: var(--text-faint);
+}
+
+.stf-email-feedback {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  line-height: 1.35;
+  padding: 3px 8px;
+  border-radius: 6px;
+  margin-top: 3px;
+}
+
+.stf-email-feedback svg {
+  flex-shrink: 0;
+}
+
+.stf-email-feedback.error {
+  background: var(--bad-soft);
+  color: var(--bad);
+  border: 1px solid color-mix(in srgb, var(--bad) 30%, transparent);
+}
+
+.stf-email-feedback.success {
+  background: var(--ok-soft);
+  color: var(--ok);
+  border: 1px solid color-mix(in srgb, var(--ok) 30%, transparent);
+}
+
+.stf-email-feedback.checking {
+  background: var(--surface-2);
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+}
+
+.stf-retry-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  margin-left: 4px;
+  color: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.stf-retry-btn:hover {
+  opacity: 0.8;
+}
+
+/* ── Compact Choice Cards (Exact Design Preserved) ───────────────────────── */
+.stf-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.stf-choice-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 8px 11px;
+  border-radius: 9px;
+  border: 1.5px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease, transform 0.08s ease;
+  user-select: none;
+}
+
+.stf-choice-card:hover:not(.selected) {
+  border-color: var(--text-muted);
+  background: var(--surface-2);
+}
+
+.stf-choice-card.selected {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+  box-shadow: 0 0 0 1px var(--accent), 0 2px 8px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.stf-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+
+.stf-card-icon-pill {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.stf-choice-card.selected .stf-card-icon-pill {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.stf-card-radio {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 1.5px solid var(--border-strong);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: transparent;
+  transition: all 0.15s ease;
+}
+
+.stf-choice-card.selected .stf-card-radio {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+.stf-card-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+  line-height: 1.2;
+}
+
+.stf-card-desc {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  margin-top: 2px;
+  line-height: 1.25;
+}
+
+.stf-card-badge {
+  align-self: flex-start;
+  margin-top: 4px;
+  font-size: 9.5px;
+  font-weight: 600;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  color: var(--text-faint);
+  border: 1px solid var(--border);
+}
+
+.stf-choice-card.selected .stf-card-badge {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 25%, transparent);
+}
+
+/* ── Status Option Indicator ─────────────────────────────────────────────── */
+.stf-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.stf-status-dot.active {
+  background: var(--ok);
+  box-shadow: 0 0 0 2px var(--ok-soft);
+}
+
+.stf-status-dot.inactive {
+  background: var(--warn);
+  box-shadow: 0 0 0 2px var(--warn-soft);
+}
+
+/* ── Warning Notice ──────────────────────────────────────────────────────── */
+.stf-notice-warn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  background: var(--warn-soft);
+  border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent);
+  color: var(--text);
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.stf-notice-warn svg {
+  color: var(--warn);
+  flex-shrink: 0;
+}
+
+/* ── Modal Footer ────────────────────────────────────────────────────────── */
+.stf-modal .modal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 18px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-2);
+  gap: 10px;
+}
+
+.stf-footer-hint {
+  font-size: 11px;
+  color: var(--text-faint);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.stf-footer-hint kbd {
+  display: inline-block;
+  padding: 1px 4px;
+  font-size: 9.5px;
+  font-weight: 600;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+}
+
+.stf-footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.stf-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 33px;
+  padding: 0 13px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.stf-btn-cancel {
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+}
+
+.stf-btn-cancel:hover {
+  background: var(--surface-2);
+  border-color: var(--text-faint);
+}
+
+.stf-btn-save {
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  color: var(--accent-text);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+.stf-btn-save:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.stf-btn-save:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.stf-btn-save.is-loading,
+.stf-btn-save.is-loading:disabled {
+  opacity: 0.85;
+  cursor: wait;
+  pointer-events: none;
+}
+
+.stf-btn-save .spin {
+  animation: stfButtonSpin 0.9s linear infinite;
+  flex-shrink: 0;
+}
+
+@keyframes stfButtonSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+/* ── Modern Table Row Actions ────────────────────────────────────────────── */
+.stf-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  justify-content: flex-end;
+}
+
+.stf-action-btn {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 7px;
+  background: var(--surface-2, rgba(255, 255, 255, 0.04));
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+  color: var(--text-muted, #94a3b8);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.16s cubic-bezier(0.4, 0, 0.2, 1);
+  position: relative;
+}
+
+.stf-action-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+.stf-action-btn:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+/* Edit action */
+.stf-action-btn.edit:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  color: var(--accent-light, #818cf8);
+  transform: translateY(-1px);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+
+/* Deactivate action (Ban) */
+.stf-action-btn.deactivate:hover:not(:disabled) {
+  background: rgba(245, 158, 11, 0.13);
+  border-color: rgba(245, 158, 11, 0.4);
+  color: #fbbf24;
+  transform: translateY(-1px);
+  box-shadow: 0 2px 8px rgba(245, 158, 11, 0.2);
+}
+
+/* Reactivate action (RotateCcw) */
+.stf-action-btn.reactivate:hover:not(:disabled) {
+  background: rgba(16, 185, 129, 0.13);
+  border-color: rgba(16, 185, 129, 0.4);
+  color: #34d399;
+  transform: translateY(-1px);
+  box-shadow: 0 2px 8px rgba(16, 185, 129, 0.2);
+}
+
+/* Delete action (Trash2) */
+.stf-action-btn.delete:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.13);
+  border-color: rgba(239, 68, 68, 0.4);
+  color: #f87171;
+  transform: translateY(-1px);
+  box-shadow: 0 2px 8px rgba(239, 68, 68, 0.2);
+}

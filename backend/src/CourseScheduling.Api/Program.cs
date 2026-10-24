@@ -4,8 +4,10 @@ using CourseScheduling.Api.Features.Auth;
 using CourseScheduling.Api.Features.Scheduling;
 using CourseScheduling.Api.Features.TimetableImport;
 using CourseScheduling.Domain;
+using CourseScheduling.Domain.Entities;
 using CourseScheduling.Infrastructure;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -79,6 +81,36 @@ app.Use(async (ctx, next) =>
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
+}
+
+// Development-only: create (or reset) one well-known local test admin. The bootstrap admin above only ever fires when
+// the accounts table is completely empty, which does nothing for a local database that already has unrelated accounts
+// left over from earlier work — exactly the situation this exists for. Not mapped at all outside Development, so it is
+// unreachable wherever it matters: every real deployment fixes ASPNETCORE_ENVIRONMENT=Production (see the Dockerfile),
+// so the route simply does not exist there. Hashes the password the same way every other account does
+// (IPasswordHasher<AppUser>, the same one AuthController/UsersController use) and never weakens or bypasses sign-in —
+// it only ever creates a normal account. The generated password is returned once, in this response body; it is never
+// logged and never written to configuration or source.
+if (app.Environment.IsDevelopment())
+{
+    app.MapPost("/api/dev-tools/seed-admin", async (SchedulingDbContext db, IPasswordHasher<AppUser> hasher) =>
+    {
+        const string email = "dev.admin@localhost";
+        var password = AuthSetup.GenerateDevPassword();
+        var user = await db.Users.FirstOrDefaultAsync(u => u.Email == email);
+        if (user is null)
+        {
+            user = new AppUser { Email = email, DisplayName = "Local Dev Admin", PasswordHash = "-", SecurityStamp = AuthSetup.NewStamp() };
+            db.Users.Add(user);
+        }
+
+        user.IsAdmin = true;
+        user.IsActive = true;
+        user.PasswordHash = hasher.HashPassword(user, password);
+        user.SecurityStamp = AuthSetup.NewStamp();
+        await db.SaveChangesAsync();
+        return Results.Ok(new { email, password });
+    }).AllowAnonymous();
 }
 
 app.UseCors();

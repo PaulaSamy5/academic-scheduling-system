@@ -207,36 +207,6 @@
 .tt-pop-error { margin: 0; font-size: 12.5px; line-height: 1.4; color: var(--bad); }
 .tt-pop-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
-/* Success / failure feedback that doesn't move the layout. */
-.tt-toast {
-  position: fixed;
-  left: 50%;
-  bottom: 22px;
-  z-index: 60;
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  max-width: min(560px, calc(100vw - 32px));
-  padding: 10px 10px 10px 14px;
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
-  border-radius: 10px;
-  box-shadow: var(--shadow-lg);
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text);
-  transform: translateX(-50%);
-  animation: ttToastIn 0.18s ease-out;
-}
-.tt-toast > svg { flex-shrink: 0; }
-.tt-toast-ok { border-left: 3px solid var(--ok); }
-.tt-toast-ok > svg { color: var(--ok); }
-.tt-toast-bad { border-left: 3px solid var(--bad); }
-.tt-toast-bad > svg { color: var(--bad); }
-.tt-toast-x { display: grid; place-items: center; padding: 3px; border: none; border-radius: 6px; background: none; color: var(--text-faint); cursor: pointer; }
-.tt-toast-x:hover { color: var(--text); background: var(--surface-2); }
-@keyframes ttToastIn { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
-
 /* Session status bar */
 .tt-statusbar {
   display: flex;

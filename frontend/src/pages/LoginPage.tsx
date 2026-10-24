@@ -1,12 +1,12 @@
 import { useState, type FormEvent } from 'react'
-import { CalendarDays, CircleAlert, Eye, EyeOff, LoaderCircle, LogIn } from 'lucide-react'
+import { CalendarDays, CircleAlert, Eye, EyeOff, LoaderCircle, Lock, LogIn, Mail, ShieldCheck } from 'lucide-react'
 import { api, errorMessage } from '../api/client'
 import type { AppUser } from '../api/types'
 import './auth.css'
 
 /**
- * The only page an anonymous visitor sees. There is no sign-up: accounts are created by an administrator. The server answers a wrong
- * e-mail and a wrong password identically, and says plainly when an account has been disabled.
+ * Modern SaaS Sign-In Page for Academic Operations.
+ * Preserves all authentication logic and role gates.
  */
 export default function LoginPage({ onSignedIn }: { onSignedIn: (user: AppUser) => void }) {
   const [email, setEmail] = useState('')
@@ -31,34 +31,112 @@ export default function LoginPage({ onSignedIn }: { onSignedIn: (user: AppUser) 
 
   return (
     <div className="login-page">
+      {/* Ambient background glows and grid */}
+      <div className="login-bg-glow glow-1" aria-hidden="true" />
+      <div className="login-bg-glow glow-2" aria-hidden="true" />
+      <div className="login-bg-grid" aria-hidden="true" />
+
       <main className="login-card" aria-labelledby="login-title">
-        <div className="login-brand"><span className="login-logo" aria-hidden="true"><CalendarDays size={22} /></span> Course Scheduling</div>
-        <h1 id="login-title">Sign in</h1>
-        <p className="login-sub">Use the account your administrator created for you.</p>
+        {/* Top ambient accent lightbar */}
+        <div className="login-card-lightbar" aria-hidden="true" />
+
+        <div className="login-header">
+          <div className="login-brand">
+            <span className="login-logo" aria-hidden="true">
+              <CalendarDays size={22} strokeWidth={2.2} />
+            </span>
+            <div className="login-brand-meta">
+              <span className="login-brand-name">Course Scheduling</span>
+              <span className="login-brand-badge">Academic Portal</span>
+            </div>
+          </div>
+
+          <h1 id="login-title">Sign in to your account</h1>
+          <p className="login-sub">Welcome back. Enter your university credentials to access the scheduling workspace.</p>
+        </div>
 
         <form onSubmit={submit} className="login-form" noValidate>
-          {error && <div className="login-error" role="alert"><CircleAlert size={16} aria-hidden="true" /><span>{error}</span></div>}
-          <label className="login-field">
-            <span>E-mail</span>
-            <input className="input" type="email" name="email" autoComplete="username" inputMode="email" autoFocus required
-              value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@university.edu" />
-          </label>
-          <label className="login-field">
-            <span>Password</span>
-            <span className="login-pw">
-              <input className="input" type={show ? 'text' : 'password'} name="password" autoComplete="current-password" required
-                value={password} onChange={(e) => setPassword(e.target.value)} />
-              <button type="button" className="login-eye" onClick={() => setShow((v) => !v)} aria-label={show ? 'Hide password' : 'Show password'} aria-pressed={show}>
+          {error && (
+            <div className="login-error" role="alert">
+              <CircleAlert size={16} aria-hidden="true" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          <div className="login-field">
+            <label htmlFor="login-email">University E-mail</label>
+            <div className="login-input-wrap">
+              <span className="login-input-icon" aria-hidden="true">
+                <Mail size={16} />
+              </span>
+              <input
+                id="login-email"
+                className="login-input"
+                type="email"
+                name="email"
+                autoComplete="username"
+                inputMode="email"
+                autoFocus
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="name@university.edu"
+              />
+            </div>
+          </div>
+
+          <div className="login-field">
+            <label htmlFor="login-password">Password</label>
+            <div className="login-input-wrap">
+              <span className="login-input-icon" aria-hidden="true">
+                <Lock size={16} />
+              </span>
+              <input
+                id="login-password"
+                className="login-input login-input-pw"
+                type={show ? 'text' : 'password'}
+                name="password"
+                autoComplete="current-password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••••••"
+              />
+              <button
+                type="button"
+                className="login-eye"
+                onClick={() => setShow((v) => !v)}
+                aria-label={show ? 'Hide password' : 'Show password'}
+                aria-pressed={show}
+              >
                 {show ? <EyeOff size={16} /> : <Eye size={16} />}
               </button>
-            </span>
-          </label>
-          <button type="submit" className="btn btn-primary login-submit" disabled={busy || !email.trim() || !password}>
-            {busy ? <LoaderCircle size={16} className="login-spin" aria-hidden="true" /> : <LogIn size={16} aria-hidden="true" />}
-            {busy ? 'Signing in…' : 'Sign in'}
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            className="btn btn-primary login-submit"
+            disabled={busy || !email.trim() || !password}
+          >
+            {busy ? (
+              <>
+                <LoaderCircle size={16} className="login-spin" aria-hidden="true" />
+                <span>Signing in…</span>
+              </>
+            ) : (
+              <>
+                <LogIn size={16} aria-hidden="true" />
+                <span>Sign in</span>
+              </>
+            )}
           </button>
         </form>
-        <p className="login-foot">There is no public sign-up. Ask an administrator if you need an account or have forgotten your password.</p>
+
+        <div className="login-foot">
+          <ShieldCheck size={14} className="login-foot-icon" aria-hidden="true" />
+          <span>Managed university access. Contact your administrator if you need an account.</span>
+        </div>
       </main>
     </div>
   )

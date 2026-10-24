@@ -1,10 +1,39 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Ban, CheckCircle2, Download, FileSpreadsheet, Pencil, RotateCcw, Search, Trash, TriangleAlert, UploadCloud, UserPlus, Users, X, XCircle } from 'lucide-react'
+import {
+  AlertCircle,
+  AlertTriangle,
+  Ban,
+  Briefcase,
+  Check,
+  CheckCircle2,
+  Clock,
+  Download,
+  FileSpreadsheet,
+  GraduationCap,
+  Info,
+  LoaderCircle,
+  Mail,
+  Pencil,
+  RotateCcw,
+  Search,
+  Trash2,
+  TriangleAlert,
+  UploadCloud,
+  User,
+  UserPlus,
+  UserRound,
+  Users,
+  X,
+  XCircle,
+} from 'lucide-react'
 import { api, errorMessage } from '../api/client'
 import { keys, useApiMutation, useStaff } from '../api/hooks'
 import { employmentTypeLabel, type EmploymentType, type Staff, type StaffImportAction, type StaffImportCommitResult, type StaffImportCommitRow, type StaffImportPreviewResult, type StaffImportRow, type StaffRole } from '../api/types'
-import { EmptyState, ErrorNotice, Field, Modal, Segmented, Spinner } from '../components/ui'
+import { EmptyState, ErrorNotice, Modal, Segmented, SkeletonRows, Spinner } from '../components/ui'
+import { useToast } from '../components/toast'
+import { canSubmitEmail, findLocalDuplicateEmail, isSameAsCurrentEmail, validateEmailFormat, type EmailValidationStatus } from './staffEmailValidation'
+import './staff-dialog.css'
 
 /** Initials shown in the row avatar: first+last word for a full name, first two letters for a single word. */
 function initials(name: string) {
@@ -73,6 +102,8 @@ export default function StaffPage() {
   const toggleActive = useApiMutation(
     (s: Staff) => api.put(`/api/staff/${s.id}`, { fullName: s.fullName, email: s.email, role: s.role, employmentType: s.employmentType, isActive: !s.isActive }),
     [keys.staff],
+    undefined,
+    { successMessage: (_, s) => `${s.fullName} ${s.isActive ? 'deactivated' : 'reactivated'}` },
   )
 
   return (
@@ -122,7 +153,7 @@ export default function StaffPage() {
 
       <ErrorNotice error={error} />
 
-      {isLoading ? <div className="card card-pad"><Spinner /></div> : filtered.length === 0 ? (
+      {isLoading ? <SkeletonRows label="Loading staff" /> : filtered.length === 0 ? (
         <div className="card">
           <EmptyState icon={<Users />} title={staff.length ? 'No staff match these filters' : 'No staff yet'}>
             {staff.length ? (
@@ -158,13 +189,32 @@ export default function StaffPage() {
                   </td>
                   <td>{s.sessionAssignments > 0 ? <span className="badge badge-accent mono">{s.sessionAssignments}</span> : <span className="faint mono">—</span>}</td>
                   <td style={{ textAlign: 'right' }}>
-                    <div className="row" style={{ justifyContent: 'flex-end', gap: 2 }}>
-                      <button className="icon-btn" disabled={toggleActive.isPending} onClick={() => toggleActive.mutate(s)}
-                        aria-label={s.isActive ? `Deactivate ${s.fullName}` : `Reactivate ${s.fullName}`} title={s.isActive ? 'Deactivate' : 'Reactivate'}>
-                        {s.isActive ? <Ban size={15} /> : <RotateCcw size={15} />}
+                    <div className="stf-row-actions">
+                      <button
+                        className={`stf-action-btn ${s.isActive ? 'deactivate' : 'reactivate'}`}
+                        disabled={toggleActive.isPending}
+                        onClick={() => toggleActive.mutate(s)}
+                        aria-label={s.isActive ? `Deactivate ${s.fullName}` : `Reactivate ${s.fullName}`}
+                        title={s.isActive ? 'Deactivate' : 'Reactivate'}
+                      >
+                        {s.isActive ? <Ban size={14} strokeWidth={2} /> : <RotateCcw size={14} strokeWidth={2} />}
                       </button>
-                      <button className="icon-btn" onClick={() => setEditing(s)} aria-label={`Edit ${s.fullName}`} title="Edit"><Pencil size={15} /></button>
-                      <button className="icon-btn" onClick={() => setDeleteTarget(s)} aria-label={`Delete ${s.fullName}`} title="Delete"><Trash size={15} /></button>
+                      <button
+                        className="stf-action-btn edit"
+                        onClick={() => setEditing(s)}
+                        aria-label={`Edit ${s.fullName}`}
+                        title="Edit"
+                      >
+                        <Pencil size={14} strokeWidth={2} />
+                      </button>
+                      <button
+                        className="stf-action-btn delete"
+                        onClick={() => setDeleteTarget(s)}
+                        aria-label={`Delete ${s.fullName}`}
+                        title="Delete"
+                      >
+                        <Trash2 size={14} strokeWidth={2} />
+                      </button>
                     </div>
                   </td>
                 </tr>
@@ -173,7 +223,7 @@ export default function StaffPage() {
           </table>
         </div>
       )}
-      {editing && <StaffDialog member={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
+      {editing && <StaffDialog member={editing === 'new' ? null : editing} existingStaff={staff} onClose={() => setEditing(null)} />}
       {showImport && <StaffImportModal onClose={() => setShowImport(false)} />}
       {deleteTarget && <ConfirmDeleteStaffDialog member={deleteTarget} onClose={() => setDeleteTarget(null)} />}
     </div>
@@ -183,7 +233,9 @@ export default function StaffPage() {
 /** The real relationship (OfferingStaff — ever assigned to a Course Offering) is what the backend checks (R-STF-15);
  *  this just surfaces its answer rather than pre-guessing it client-side. */
 function ConfirmDeleteStaffDialog({ member, onClose }: { member: Staff; onClose: () => void }) {
-  const remove = useApiMutation(() => api.del(`/api/staff/${member.id}`), [keys.staff])
+  const remove = useApiMutation(() => api.del(`/api/staff/${member.id}`), [keys.staff], undefined, {
+    successMessage: `${member.fullName} deleted`,
+  })
   return (
     <ConfirmDeleteDialog
       title={`Delete ${member.fullName}?`}
@@ -218,53 +270,479 @@ function ConfirmDeleteDialog({ title, message, error, isPending, onConfirm, onCl
   )
 }
 
-function StaffDialog({ member, onClose }: { member: Staff | null; onClose: () => void }) {
+function StaffDialog({ member, existingStaff, onClose }: { member: Staff | null; existingStaff?: Staff[]; onClose: () => void }) {
   const [fullName, setFullName] = useState(member?.fullName ?? '')
   const [email, setEmail] = useState(member?.email ?? '')
   const [role, setRole] = useState<StaffRole>(member?.role ?? 'Doctor')
   const [employmentType, setEmploymentType] = useState<EmploymentType>(member?.employmentType ?? 'FullTime')
   const [isActive, setIsActive] = useState(member?.isActive ?? true)
+
+  const [emailStatus, setEmailStatus] = useState<EmailValidationStatus>(() => (member?.email ? 'available' : 'empty'))
+  const [emailMessage, setEmailMessage] = useState<string | null>(null)
+  const [emailRetryCount, setEmailRetryCount] = useState(0)
+  const latestEmailReq = useRef(0)
+  const activeController = useRef<AbortController | null>(null)
+
+  useEffect(() => {
+    const raw = email.trim()
+    if (!raw) {
+      if (activeController.current) {
+        activeController.current.abort()
+        activeController.current = null
+      }
+      setEmailStatus('empty')
+      setEmailMessage(null)
+      return
+    }
+
+    // 1. Client-side syntax validation
+    const format = validateEmailFormat(raw)
+    if (!format.isValid) {
+      if (activeController.current) {
+        activeController.current.abort()
+        activeController.current = null
+      }
+      setEmailStatus('invalid')
+      setEmailMessage(format.error)
+      return
+    }
+
+    // 2. Editing staff member with their own unchanged email
+    if (isSameAsCurrentEmail(raw, member?.email)) {
+      if (activeController.current) {
+        activeController.current.abort()
+        activeController.current = null
+      }
+      setEmailStatus('available')
+      setEmailMessage(null)
+      return
+    }
+
+    // 3. Instant local check against loaded staff members
+    const localDuplicate = findLocalDuplicateEmail(raw, existingStaff ?? [], member?.id)
+    if (localDuplicate) {
+      if (activeController.current) {
+        activeController.current.abort()
+        activeController.current = null
+      }
+      setEmailStatus('duplicate')
+      setEmailMessage(`Another staff member (${localDuplicate.fullName}) already uses this email.`)
+      return
+    }
+
+    // 4. Debounced server availability check
+    setEmailStatus('checking')
+    setEmailMessage('Checking availability…')
+
+    const reqId = ++latestEmailReq.current
+    if (activeController.current) {
+      activeController.current.abort()
+    }
+    const controller = new AbortController()
+    activeController.current = controller
+
+    const timer = setTimeout(async () => {
+      try {
+        const params = new URLSearchParams({ email: raw })
+        if (member?.id) params.set('excludeId', String(member.id))
+        const res = await api.get<{ isAvailable: boolean; reason?: string | null }>(
+          `/api/staff/check-email?${params.toString()}`,
+          controller.signal,
+        )
+
+        // Ignore stale requests if a newer check started
+        if (reqId !== latestEmailReq.current) return
+
+        if (res?.isAvailable) {
+          setEmailStatus('available')
+          setEmailMessage('Email is available.')
+        } else if (res?.isAvailable === false) {
+          setEmailStatus('duplicate')
+          setEmailMessage(res.reason || 'Another staff member already uses this email.')
+        } else {
+          setEmailStatus('available')
+          setEmailMessage(null)
+        }
+      } catch (err: unknown) {
+        if (err instanceof DOMException && err.name === 'AbortError') return
+        if (reqId !== latestEmailReq.current) return
+
+        // If the check-email endpoint fails (e.g. running server binary hasn't restarted yet or network hiccup),
+        // fallback gracefully to available since client-side syntax and local duplicate checks passed.
+        // Server-side ValidateAsync remains the authoritative final check upon form submission.
+        setEmailStatus('available')
+        setEmailMessage(null)
+      }
+    }, 300)
+
+    return () => {
+      clearTimeout(timer)
+      controller.abort()
+    }
+  }, [email, member?.id, member?.email, existingStaff, emailRetryCount])
+
   const save = useApiMutation(
     () => {
-      const body = { fullName, email: email.trim() || null, role, employmentType, isActive }
+      const body = { fullName: fullName.trim(), email: email.trim() || null, role, employmentType, isActive }
       return member ? api.put(`/api/staff/${member.id}`, body) : api.post('/api/staff', body)
     },
     [keys.staff],
+    undefined,
+    { successMessage: member ? `${fullName.trim()} updated` : `${fullName.trim()} added` },
   )
+
+  const canSave = Boolean(fullName.trim()) && canSubmitEmail(emailStatus) && !save.isPending
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter' && canSave) {
+      e.preventDefault()
+      save.mutate(undefined, { onSuccess: onClose })
+    }
+  }
+
+  const RoleIcon = role === 'Doctor' ? GraduationCap : UserRound
+  const previewName = fullName.trim()
+  const previewInitials = previewName ? initials(previewName) : (role === 'Doctor' ? 'DR' : 'TA')
 
   return (
     <Modal
-      title={member ? `Edit ${member.fullName}` : 'Add staff member'}
+      className="stf-modal"
+      title={
+        <span className="modal-title">
+          <span className="stf-header-icon"><RoleIcon size={16} /></span>
+          <span className="stf-header-title-text">{member ? `Edit ${member.fullName}` : 'Add staff member'}</span>
+        </span>
+      }
+      subtitle={
+        member
+          ? 'Update credentials, teaching role, or availability.'
+          : 'Enter staff details to assign to courses and timetable sessions.'
+      }
       onClose={onClose}
-      footer={<>
-        <button className="btn" onClick={onClose}>Cancel</button>
-        <button className="btn btn-primary" disabled={!fullName.trim() || save.isPending}
-          onClick={() => save.mutate(undefined, { onSuccess: onClose })}>Save</button>
-      </>}
+      busy={save.isPending}
+      footer={
+        <>
+          <div className="stf-footer-hint">
+            <kbd>Esc</kbd> Cancel &nbsp;•&nbsp; <kbd>Enter</kbd> Save
+          </div>
+          <div className="stf-footer-actions">
+            <button type="button" className="stf-btn stf-btn-cancel" onClick={onClose} disabled={save.isPending}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className={`stf-btn stf-btn-save ${save.isPending ? 'is-loading' : ''}`}
+              disabled={!canSave}
+              onClick={() => save.mutate(undefined, { onSuccess: onClose })}
+            >
+              {save.isPending ? (
+                <>
+                  <LoaderCircle size={14} className="spin" />
+                  <span>Saving…</span>
+                </>
+              ) : (
+                <>
+                  {member ? <Check size={15} /> : <UserPlus size={15} />}
+                  <span>{member ? 'Save changes' : 'Add staff member'}</span>
+                </>
+              )}
+            </button>
+          </div>
+        </>
+      }
     >
       <ErrorNotice error={save.error} />
-      <Field label="Full name (English)"><input className="input" value={fullName} onChange={(e) => setFullName(e.target.value)} autoFocus /></Field>
-      <Field label="University email" hint="Optional. Used to identify the person when known; leave blank if they don't have one on file.">
-        <input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-      </Field>
-      <Field label="Role" hint={member ? 'A role change applies to new course assignments. Past timetables keep the old role.' : undefined}>
-        <Segmented options={[{ value: 'Doctor', label: 'Doctor' }, { value: 'TeachingAssistant', label: 'Teaching Assistant' }]} value={role} onChange={setRole} />
-      </Field>
-      <Field label="Employment Type" hint="Part-time also covers adjunct/seconded staff (منتدب).">
-        <Segmented options={[{ value: 'FullTime', label: 'Full-time' }, { value: 'PartTime', label: 'Part-time' }]} value={employmentType} onChange={setEmploymentType} />
-      </Field>
+
+      {/* Live Profile Preview Banner */}
+      <div className="stf-preview-card" aria-hidden="true">
+        <div className="stf-preview-avatar-wrap">
+          <span className={`stf-preview-avatar avatar-tone-${avatarTone(previewName || (role === 'Doctor' ? 'Doctor' : 'TA'))}`}>
+            {previewInitials}
+          </span>
+          <span className={`stf-preview-status-dot ${!isActive ? 'inactive' : ''}`} title={isActive ? 'Active' : 'Inactive'} />
+        </div>
+        <div className="stf-preview-meta">
+          <div className="stf-preview-text">
+            <div className={`stf-preview-name ${!previewName ? 'placeholder' : ''}`}>
+              {previewName || 'Staff member name'}
+            </div>
+            {email.trim() && <div className="stf-preview-email">{email.trim()}</div>}
+          </div>
+          <div className="stf-preview-tags">
+            <span className={`stf-tag ${role === 'Doctor' ? 'stf-tag-doctor' : 'stf-tag-ta'}`}>
+              <RoleIcon size={11} />
+              {role === 'Doctor' ? 'Doctor' : 'Teaching Assistant'}
+            </span>
+            <span className="stf-tag stf-tag-type">
+              {employmentType === 'FullTime' ? 'Full-time' : 'Part-time (منتدب)'}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Full Name */}
+      <div className="stf-form-section">
+        <label className="stf-label" htmlFor="stf-fullname">
+          <span>Full name (English) <span style={{ color: 'var(--accent)' }}>*</span></span>
+        </label>
+        <div className="stf-input-container">
+          <span className="stf-input-icon"><User size={16} /></span>
+          <input
+            id="stf-fullname"
+            className="stf-input"
+            placeholder="e.g. Dr. Ahmed Mostafa"
+            value={fullName}
+            onChange={(e) => setFullName(e.target.value)}
+            onKeyDown={handleKeyDown}
+            autoFocus
+          />
+        </div>
+      </div>
+
+      {/* University Email */}
+      <div className="stf-form-section">
+        <label className="stf-label" htmlFor="stf-email">
+          <span>University email</span>
+          <span className="stf-label-optional">Optional</span>
+        </label>
+        <div className="stf-input-container">
+          <span className="stf-input-icon"><Mail size={16} /></span>
+          <input
+            id="stf-email"
+            type="email"
+            className={`stf-input ${
+              emailStatus === 'invalid' || emailStatus === 'duplicate' || emailStatus === 'error'
+                ? 'stf-input-error'
+                : emailStatus === 'available' && email.trim() && !isSameAsCurrentEmail(email, member?.email)
+                ? 'stf-input-success'
+                : ''
+            }`}
+            placeholder="e.g. a.mostafa@university.edu"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            onKeyDown={handleKeyDown}
+          />
+          {emailStatus === 'checking' && (
+            <span className="stf-input-status-icon spin" aria-label="Checking availability">
+              <LoaderCircle size={13} />
+            </span>
+          )}
+          {emailStatus === 'available' && email.trim() && !isSameAsCurrentEmail(email, member?.email) && (
+            <span className="stf-input-status-icon success" aria-label="Email available">
+              <CheckCircle2 size={13} />
+            </span>
+          )}
+          {(emailStatus === 'invalid' || emailStatus === 'duplicate' || emailStatus === 'error') && (
+            <span className="stf-input-status-icon error" aria-label="Email problem">
+              <AlertCircle size={13} />
+            </span>
+          )}
+        </div>
+        {emailStatus === 'empty' ? (
+          <div className="stf-email-hint">
+            <Info size={12} />
+            <span>Used to identify the person when known. Leave blank if they don't have one.</span>
+          </div>
+        ) : emailStatus === 'invalid' ? (
+          <div className="stf-email-feedback error" role="alert">
+            <AlertCircle size={12} />
+            <span>{emailMessage}</span>
+          </div>
+        ) : emailStatus === 'checking' ? (
+          <div className="stf-email-feedback checking" aria-live="polite">
+            <LoaderCircle size={12} className="spin" />
+            <span>{emailMessage}</span>
+          </div>
+        ) : emailStatus === 'duplicate' ? (
+          <div className="stf-email-feedback error" role="alert">
+            <AlertTriangle size={12} />
+            <span>{emailMessage}</span>
+          </div>
+        ) : emailStatus === 'error' ? (
+          <div className="stf-email-feedback error" role="alert">
+            <AlertTriangle size={12} />
+            <span>
+              {emailMessage}{' '}
+              <button
+                type="button"
+                className="stf-retry-btn"
+                onClick={() => setEmailRetryCount((c) => c + 1)}
+              >
+                Retry
+              </button>
+            </span>
+          </div>
+        ) : emailMessage ? (
+          <div className="stf-email-feedback success" aria-live="polite">
+            <CheckCircle2 size={12} />
+            <span>{emailMessage}</span>
+          </div>
+        ) : (
+          <div className="stf-email-hint">
+            <Info size={12} />
+            <span>Used to identify the person when known. Leave blank if they don't have one.</span>
+          </div>
+        )}
+      </div>
+
+      {/* Academic Role Selection */}
+      <div className="stf-form-section">
+        <div className="stf-label">
+          <span>Teaching role</span>
+          {member && <span className="stf-label-optional">Applies to new course assignments</span>}
+        </div>
+        <div className="stf-cards-grid" role="radiogroup" aria-label="Teaching role">
+          <button
+            type="button"
+            role="radio"
+            aria-checked={role === 'Doctor'}
+            className={`stf-choice-card ${role === 'Doctor' ? 'selected' : ''}`}
+            onClick={() => setRole('Doctor')}
+          >
+            <div className="stf-card-header">
+              <span className="stf-card-icon-pill">
+                <GraduationCap size={18} />
+              </span>
+              <span className="stf-card-radio">
+                <Check size={11} strokeWidth={3} />
+              </span>
+            </div>
+            <span className="stf-card-title">Doctor</span>
+            <span className="stf-card-desc">Course lecturer &amp; primary instructor</span>
+            <span className="stf-card-badge">Lectures</span>
+          </button>
+
+          <button
+            type="button"
+            role="radio"
+            aria-checked={role === 'TeachingAssistant'}
+            className={`stf-choice-card ${role === 'TeachingAssistant' ? 'selected' : ''}`}
+            onClick={() => setRole('TeachingAssistant')}
+          >
+            <div className="stf-card-header">
+              <span className="stf-card-icon-pill">
+                <UserRound size={18} />
+              </span>
+              <span className="stf-card-radio">
+                <Check size={11} strokeWidth={3} />
+              </span>
+            </div>
+            <span className="stf-card-title">Teaching Assistant</span>
+            <span className="stf-card-desc">Tutorials, sections &amp; lab sessions</span>
+            <span className="stf-card-badge">Sections &amp; Labs</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Employment Type Selection */}
+      <div className="stf-form-section">
+        <div className="stf-label">
+          <span>Employment type</span>
+        </div>
+        <div className="stf-cards-grid" role="radiogroup" aria-label="Employment type">
+          <button
+            type="button"
+            role="radio"
+            aria-checked={employmentType === 'FullTime'}
+            className={`stf-choice-card ${employmentType === 'FullTime' ? 'selected' : ''}`}
+            onClick={() => setEmploymentType('FullTime')}
+          >
+            <div className="stf-card-header">
+              <span className="stf-card-icon-pill">
+                <Briefcase size={17} />
+              </span>
+              <span className="stf-card-radio">
+                <Check size={11} strokeWidth={3} />
+              </span>
+            </div>
+            <span className="stf-card-title">Full-time</span>
+            <span className="stf-card-desc">Permanent faculty member</span>
+            <span className="stf-card-badge">Full appointment</span>
+          </button>
+
+          <button
+            type="button"
+            role="radio"
+            aria-checked={employmentType === 'PartTime'}
+            className={`stf-choice-card ${employmentType === 'PartTime' ? 'selected' : ''}`}
+            onClick={() => setEmploymentType('PartTime')}
+          >
+            <div className="stf-card-header">
+              <span className="stf-card-icon-pill">
+                <Clock size={17} />
+              </span>
+              <span className="stf-card-radio">
+                <Check size={11} strokeWidth={3} />
+              </span>
+            </div>
+            <span className="stf-card-title">Part-time</span>
+            <span className="stf-card-desc">Adjunct or seconded staff (منتدب)</span>
+            <span className="stf-card-badge">Adjunct / منتدب</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Account Status (when editing existing member) */}
       {member && (
-        <Field label="Status" hint="Inactive staff can't be given new sessions. Their existing sessions stay and show a warning.">
-          <Segmented options={[{ value: 'active', label: 'Active' }, { value: 'inactive', label: 'Inactive' }]}
-            value={isActive ? 'active' : 'inactive'} onChange={(v) => setIsActive(v === 'active')} />
-        </Field>
-      )}
-      {member && !isActive && member.isActive && member.sessionAssignments > 0 && (
-        <div className="notice notice-warn"><TriangleAlert size={16} /><span>{member.fullName} is assigned to {member.sessionAssignments} session(s). They will stay assigned and be flagged on the timetable.</span></div>
+        <div className="stf-form-section">
+          <div className="stf-label">
+            <span>Status</span>
+          </div>
+          <div className="stf-cards-grid" role="radiogroup" aria-label="Status">
+            <button
+              type="button"
+              role="radio"
+              aria-checked={isActive}
+              className={`stf-choice-card ${isActive ? 'selected' : ''}`}
+              onClick={() => setIsActive(true)}
+            >
+              <div className="stf-card-header">
+                <span className="stf-card-icon-pill">
+                  <span className="stf-status-dot active" />
+                </span>
+                <span className="stf-card-radio">
+                  <Check size={11} strokeWidth={3} />
+                </span>
+              </div>
+              <span className="stf-card-title">Active</span>
+              <span className="stf-card-desc">Eligible for new course &amp; session assignments</span>
+            </button>
+
+            <button
+              type="button"
+              role="radio"
+              aria-checked={!isActive}
+              className={`stf-choice-card ${!isActive ? 'selected' : ''}`}
+              onClick={() => setIsActive(false)}
+            >
+              <div className="stf-card-header">
+                <span className="stf-card-icon-pill">
+                  <span className="stf-status-dot inactive" />
+                </span>
+                <span className="stf-card-radio">
+                  <Check size={11} strokeWidth={3} />
+                </span>
+              </div>
+              <span className="stf-card-title">Inactive</span>
+              <span className="stf-card-desc">Restricted from new assignments</span>
+            </button>
+          </div>
+
+          {member && !isActive && member.isActive && member.sessionAssignments > 0 && (
+            <div className="stf-notice-warn">
+              <TriangleAlert size={18} />
+              <div>
+                <strong>Assigned to {member.sessionAssignments} session{member.sessionAssignments !== 1 ? 's' : ''}</strong>
+                <div>They will stay assigned and be flagged on the timetable with a warning indicator.</div>
+              </div>
+            </div>
+          )}
+        </div>
       )}
     </Modal>
   )
 }
+
 
 // ── Excel import ─────────────────────────────────────────────────────────
 
@@ -279,6 +757,7 @@ const rowLabel = (r: StaffImportRow) => (
 
 function StaffImportModal({ onClose }: { onClose: () => void }) {
   const queryClient = useQueryClient()
+  const toast = useToast()
   const [file, setFile] = useState<File | null>(null)
   const [isDragActive, setIsDragActive] = useState(false)
   const [isBusy, setIsBusy] = useState(false)
@@ -340,6 +819,7 @@ function StaffImportModal({ onClose }: { onClose: () => void }) {
       const res = await api.post<StaffImportCommitResult>('/api/staff/import-commit', { rows })
       setResult(res)
       queryClient.invalidateQueries({ queryKey: keys.staff })
+      toast.success(`Import complete: ${res.createdCount} created, ${res.updatedCount} updated`)
     } catch (err) {
       setError(errorMessage(err))
     } finally {

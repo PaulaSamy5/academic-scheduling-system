@@ -4,7 +4,7 @@ import { Archive, Folder, GraduationCap, Layers, Network, Pencil, Plus, Trash, U
 import { api } from '../api/client'
 import { keys, useApiMutation, useGroups, usePrograms, useSections } from '../api/hooks'
 import { LEVELS, type Group, type Program, type Section, type Specialization } from '../api/types'
-import { EmptyState, ErrorNotice, Field, Modal, Segmented, Spinner } from '../components/ui'
+import { EmptyState, ErrorNotice, Field, Modal, Segmented, SkeletonCards } from '../components/ui'
 import { specializationsForDepartment } from '../api/specializationScope'
 import { nextGroupName } from './groupNaming'
 import { useTermSelection } from '../state/TermContext'
@@ -51,7 +51,7 @@ export default function StructurePage() {
           <YearBar />
           <div className="stack">
             <ErrorNotice error={error} />
-            {isLoading ? <Spinner /> : (
+            {isLoading ? <SkeletonCards count={3} label="Loading academic structure" /> : (
               <>
                 {unassigned.length > 0 && (
                   <section className="card card-pad stack-sm" style={{ borderColor: 'var(--warn)' }}>
@@ -132,7 +132,9 @@ export default function StructurePage() {
 /** Blocked by the same two real relationships the backend checks: any Group tagged with it, or any child
  *  Specialization. Deactivating one (still possible via PUT, just with no UI entry point) is unaffected. */
 function ConfirmDeleteSpecializationDialog({ specialization, onClose }: { specialization: Specialization; onClose: () => void }) {
-  const remove = useApiMutation(() => api.del(`/api/specializations/${specialization.id}`), [keys.programs])
+  const remove = useApiMutation(() => api.del(`/api/specializations/${specialization.id}`), [keys.programs], undefined, {
+    successMessage: `${specialization.name} deleted`,
+  })
   return (
     <ConfirmDeleteDialog
       title={`Delete ${specialization.name}?`}
@@ -162,6 +164,8 @@ function ConfirmDeleteGroupDialog({ group, yearId, onClose }: { group: Group; ye
   const remove = useApiMutation(
     () => api.del(`/api/groups/${group.id}${onTimetable ? '?removeFromTimetable=true' : ''}`),
     [keys.groups(yearId), keys.sections(yearId), ['timetable'], ['offerings']],
+    undefined,
+    { successMessage: `${group.name} deleted` },
   )
   const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
   const ready = !onTimetable || (impact.isSuccess && understood)
@@ -206,7 +210,9 @@ function ConfirmDeleteGroupDialog({ group, yearId, onClose }: { group: Group; ye
 /** Deleting a Department also deletes whichever of its Groups aren't on the timetable (the backend does this in
  *  one transaction) — the message says so up front so it's never a silent side effect. */
 function ConfirmDeleteSectionDialog({ section, copies, yearId, onClose }: { section: Section; copies: Section[]; yearId: number; onClose: () => void }) {
-  const remove = useApiMutation(() => api.del(`/api/sections/${section.id}`), [keys.sections(yearId), keys.groups(yearId)])
+  const remove = useApiMutation(() => api.del(`/api/sections/${section.id}`), [keys.sections(yearId), keys.groups(yearId)], undefined, {
+    successMessage: `${section.name} deleted`,
+  })
   // A department and its copies at other levels are linked, so deleting one deletes them all.
   const levels = [...new Set([section.level, ...copies.map((c) => c.level)])].sort((a, b) => a - b)
   const groupCount = copies.length > 0 ? copies.reduce((n, c) => n + c.groupCount, 0) : section.groupCount
@@ -322,7 +328,9 @@ function ProgramTree({ yearId, program, groups, sections, onEditGroup, onDeleteG
   // The backend decides whether a delete is actually possible (nothing referencing the Program at all — not
   // even an inactive Specialization); the icon is always clickable and the confirm modal always opens first,
   // showing that reason inline if it's rejected, rather than guessing client-side.
-  const remove = useApiMutation(() => api.del(`/api/programs/${program.id}`), [keys.programs])
+  const remove = useApiMutation(() => api.del(`/api/programs/${program.id}`), [keys.programs], undefined, {
+    successMessage: `${program.name} deleted`,
+  })
 
   return (
     <section className="card tree-program">
@@ -390,6 +398,8 @@ function LevelCard({ yearId, program, level, sections, allSections, groups, onEd
   const addDirectGroup = useApiMutation(
     (name: string) => api.post(`/api/academic-years/${yearId}/groups`, { name, programId: program.id, level, specializationId: null, studentCount: null, isArchived: false }),
     [keys.groups(yearId)],
+    undefined,
+    { successMessage: (_, name) => `${name} added` },
   )
 
   return (
@@ -446,6 +456,8 @@ function SectionBlock({ yearId, section, program, allSections, groups, onEditGro
   const addGroup = useApiMutation(
     (name: string) => api.post(`/api/academic-years/${yearId}/groups`, { name, sectionId: section.id, specializationId: null, studentCount: null, isArchived: false }),
     [keys.groups(yearId)],
+    undefined,
+    { successMessage: (_, name) => `${name} added` },
   )
 
   const specializations = specializationsForDepartment(program.specializations, allSections, section)
@@ -535,6 +547,8 @@ function AddSpecialization({ section }: { section: Section }) {
   const create = useApiMutation(
     (v: { name: string; minimumLevel: number }) => api.post(`/api/sections/${section.id}/specializations`, v),
     [keys.programs],
+    undefined,
+    { successMessage: (_, v) => `${v.name} added` },
   )
   if (!open) {
     return <button className="add-link" onClick={() => setOpen(true)}><Plus size={12} /> Add specialization</button>
@@ -570,12 +584,16 @@ function SectionSpecializationBlock({ yearId, specialization, specializations, s
   const addGroup = useApiMutation(
     (name: string) => api.post(`/api/academic-years/${yearId}/groups`, { name, sectionId: section.id, specializationId: specialization.id, studentCount: null, isArchived: false }),
     [keys.groups(yearId)],
+    undefined,
+    { successMessage: (_, name) => `${name} added` },
   )
   const save = useApiMutation(
     (v: { name: string; minimumLevel: number }) => api.put(`/api/specializations/${specialization.id}`, {
       ...v, isActive: specialization.isActive, parentSpecializationId: specialization.parentSpecializationId,
     }),
     [keys.programs],
+    undefined,
+    { successMessage: (_, v) => `${v.name} updated` },
   )
 
   return (
@@ -670,7 +688,9 @@ function ConfirmDeleteDialog({ title, message, error, isPending, onConfirm, onCl
 
 function NewYearDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (yearId: number) => void }) {
   const [startYear, setStartYear] = useState(new Date().getFullYear())
-  const create = useApiMutation(() => api.post<{ id: number }>('/api/academic-years', { startYear }), [keys.years])
+  const create = useApiMutation(() => api.post<{ id: number }>('/api/academic-years', { startYear }), [keys.years], undefined, {
+    successMessage: `Academic year ${startYear}/${startYear + 1} created`,
+  })
   return (
     <Modal title="New academic year" onClose={onClose} footer={<>
       <button className="btn" onClick={onClose}>Cancel</button>
@@ -686,7 +706,9 @@ function NewYearDialog({ onClose, onCreated }: { onClose: () => void; onCreated:
 
 function ProgramDialog({ onClose }: { onClose: () => void }) {
   const [name, setName] = useState('')
-  const create = useApiMutation(() => api.post('/api/programs', { name }), [keys.programs])
+  const create = useApiMutation(() => api.post('/api/programs', { name }), [keys.programs], undefined, {
+    successMessage: `${name} added`,
+  })
 
   return (
     <Modal title="Add Program" onClose={onClose} footer={<>
@@ -720,6 +742,8 @@ function SectionDialog({ yearId, yearLabel, programs, section, seed, onClose }: 
   const save = useApiMutation(
     () => (section ? api.put<Section>(`/api/sections/${section.id}`, body) : api.post<Section>(`/api/academic-years/${yearId}/sections`, body)),
     [keys.sections(yearId)],
+    undefined,
+    { successMessage: section ? `${name} updated` : `${name} added` },
   )
   // Close straight away, unless some higher Level couldn't receive its linked copy — then say so first.
   const onSaved = (saved: Section) => ((saved.skippedLevels?.length ?? 0) > 0 ? setCreated(saved) : onClose())
@@ -815,6 +839,8 @@ function GroupDialog({ yearId, yearLabel, programs, sections, group, onClose }: 
   const save = useApiMutation(
     () => api.put(`/api/groups/${group.id}`, body),
     [keys.groups(yearId), keys.sections(yearId)],
+    undefined,
+    { successMessage: `${name} updated` },
   )
 
   const sectionName = availableSections.find((s) => s.id === sectionId)?.name ?? group.sectionName

@@ -51,6 +51,7 @@ import type {
 } from '../../api/types'
 import { periodRange, roleLabel } from '../../api/types'
 import { EmptyState, IssueList, Modal, Spinner, TypeBadge } from '../../components/ui'
+import { useToast } from '../../components/toast'
 import { useTermSelection } from '../../state/TermContext'
 import ImportTimetableDialog from './ImportTimetableDialog'
 import SessionDetailModal from './SessionDetailModal'
@@ -206,6 +207,7 @@ export default function WorkspacePageV2() {
   const { term, year } = useTermSelection()
   const termId = term?.id
   const client = useQueryClient()
+  const toast = useToast()
 
   const { data: allGroups = [], isSuccess: groupsLoaded } = useGroups(year?.id)
   const { data: programs = [], isSuccess: programsLoaded } = usePrograms()
@@ -293,14 +295,6 @@ export default function WorkspacePageV2() {
   const [detailSession, setDetailSession] = useState<Session | null>(null)
   /** The card whose details are open (by key, so it reflects the latest data after saving). */
   const [openCardKey, setOpenCardKey] = useState<string | null>(null)
-  /** A short-lived toast (success or failure) for actions that have no dialog of their own, such as Add group. */
-  const [notice, setNotice] = useState<{ kind: 'ok' | 'bad'; text: string } | null>(null)
-  useEffect(() => {
-    if (!notice) return
-    const t = setTimeout(() => setNotice(null), notice.kind === 'ok' ? 5000 : 9000)
-    return () => clearTimeout(t)
-  }, [notice])
-
   // One-click Add group: it knows the year, level and (when the page has one) program/department already.
   const addGroup = useAddGroup({
     year: year ? { id: year.id, label: year.label } : null,
@@ -318,9 +312,9 @@ export default function WorkspacePageV2() {
       // sessions are untouched: assign the group to them from the session's Assign groups.
       if (levelWasUndivided) update({ view: 'group', level: selectedLevel, group: group.id })
       else if (view === 'group') update({ group: group.id })
-      setNotice({ kind: 'ok', text: `Added ${group.displayName}${levelWasUndivided ? `. Level ${selectedLevel} now schedules by group.` : '.'}` })
+      toast.success(`Added ${group.displayName}${levelWasUndivided ? `. Level ${selectedLevel} now schedules by group.` : '.'}`)
     },
-    onFailed: (text) => setNotice({ kind: 'bad', text: `Group not added: ${text}` }),
+    onFailed: (text) => toast.error(`Group not added: ${text}`),
   })
   /** Staff chosen for one card only; cleared once it is scheduled. The offering's defaults are never rewritten by this. */
   const [cardStaff, setCardStaff] = useState<Record<string, number[]>>({})
@@ -464,7 +458,7 @@ export default function WorkspacePageV2() {
   /** Ends a move without changing anything: every temporary state is cleared and no request is sent. */
   function endMoveInPlace(session: Session) {
     handlePlacementCancel()
-    setNotice({ kind: 'ok', text: `${session.courseCode} stays in ${session.day}, ${periodRange(session.startPeriod, session.periodCount)}. Nothing was changed.` })
+    toast.success(`${session.courseCode} stays in ${session.day}, ${periodRange(session.startPeriod, session.periodCount)}. Nothing was changed.`)
   }
 
   function handleChipClick(session: Session) {
@@ -871,7 +865,7 @@ export default function WorkspacePageV2() {
                 onChipDragStart={handleChipDragStart}
                 onChipDragEnd={handleChipDragEnd}
                 onChipClick={handleChipClick}
-                onCellRejected={(text) => setNotice({ kind: 'bad', text })}
+                onCellRejected={(text) => toast.error(text)}
               />
             )}
           </div>
@@ -931,14 +925,6 @@ export default function WorkspacePageV2() {
       )}
 
       {/* ── Import dialog ─────────────────────────────────────────────── */}
-      {notice && (
-        <div className={`tt-toast tt-toast-${notice.kind}`} role={notice.kind === 'bad' ? 'alert' : 'status'}>
-          {notice.kind === 'ok' ? <Check size={15} /> : <CircleAlert size={15} />}
-          <span>{notice.text}</span>
-          <button className="tt-toast-x" aria-label="Dismiss" onClick={() => setNotice(null)}><X size={13} /></button>
-        </div>
-      )}
-
       {importing && (
         <ImportTimetableDialog termId={term.id} termLabel={term.label} onClose={() => setImporting(false)} />
       )}

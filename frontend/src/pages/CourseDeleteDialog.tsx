@@ -4,6 +4,7 @@ import { AlertTriangle, Info, LoaderCircle, StopCircle, Trash2, X } from 'lucide
 import { api, errorMessage } from '../api/client'
 import { keys, useApiMutation } from '../api/hooks'
 import type { Course } from '../api/types'
+import { useToast } from '../components/toast'
 import './stop-offering.css'
 
 interface CourseUsage {
@@ -26,9 +27,12 @@ export default function CourseDeleteDialog({ course, onClose }: { course: Course
     staleTime: 0,
     gcTime: 0,
   })
-  const remove = useApiMutation(() => api.del(`/api/courses/${course.id}`), [keys.courses])
+  const remove = useApiMutation(() => api.del(`/api/courses/${course.id}`), [keys.courses], undefined, {
+    successMessage: `${course.code} deleted`,
+  })
   const cancelRef = useRef<HTMLButtonElement>(null)
   const client = useQueryClient()
+  const toast = useToast()
   const [stopping, setStopping] = useState<number | null>(null)
   const [stopErrors, setStopErrors] = useState<Record<number, string>>({})
   const busy = remove.isPending || stopping !== null
@@ -42,6 +46,7 @@ export default function CourseDeleteDialog({ course, onClose }: { course: Course
       await api.del(`/api/offerings/${o.offeringId}`)
       await client.invalidateQueries({ queryKey: ['course-usage', course.id] })
       void client.invalidateQueries({ queryKey: keys.offerings(o.termId) })
+      toast.success(`${course.code} stopped for ${o.termLabel}`)
     } catch (e) {
       setStopErrors((prev) => ({ ...prev, [o.offeringId]: errorMessage(e) }))
     } finally {

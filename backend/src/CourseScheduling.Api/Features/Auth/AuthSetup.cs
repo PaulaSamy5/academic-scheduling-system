@@ -122,6 +122,22 @@ public static class AuthSetup
 
     public static string NewStamp() => Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
 
+    /// <summary>A readable random password (no look-alike characters), used only by the Development-only admin-seeding
+    /// endpoint (see Program.cs). Never logged or written to configuration — the caller sees it once, in that endpoint's
+    /// response body, the same way a freshly-created or reset account's password is shown once in the UI.</summary>
+    public static string GenerateDevPassword()
+    {
+        const string alphabet = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+        var bytes = RandomNumberGenerator.GetBytes(20);
+        return string.Create(bytes.Length, bytes, static (span, state) =>
+        {
+            for (var i = 0; i < state.Length; i++)
+            {
+                span[i] = alphabet[state[i] % alphabet.Length];
+            }
+        });
+    }
+
     /// <summary>Lower-cased, trimmed e-mail, or null when it is not a plausible address.</summary>
     public static string? NormalizeEmail(string? email)
     {

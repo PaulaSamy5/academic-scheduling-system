@@ -26,6 +26,30 @@ public sealed class StaffController(SchedulingDbContext db) : ControllerBase
         return staff.Select(s => ToDto(s, assignmentCounts.GetValueOrDefault(s.Id))).ToList();
     }
 
+    /// <summary>Checks whether an email address is valid and available for use by a staff member.</summary>
+    [HttpGet("check-email")]
+    public async Task<ActionResult<EmailCheckResultDto>> CheckEmail([FromQuery] string? email, [FromQuery] int? excludeId, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(email))
+        {
+            return Ok(new EmailCheckResultDto(true, null));
+        }
+
+        var normalized = email.Trim().ToLowerInvariant();
+        if (!MailAddress.TryCreate(normalized, out var parsed) || parsed.Address != normalized)
+        {
+            return Ok(new EmailCheckResultDto(false, $"\"{normalized}\" is not a valid email address."));
+        }
+
+        var exists = await db.Staff.AnyAsync(s => s.Email == normalized && s.Id != excludeId, ct);
+        if (exists)
+        {
+            return Ok(new EmailCheckResultDto(false, $"Another staff member already uses {normalized}."));
+        }
+
+        return Ok(new EmailCheckResultDto(true, null));
+    }
+
     [HttpPost]
     public async Task<StaffDto> Create(SaveStaffRequest request, CancellationToken ct)
     {
@@ -400,6 +424,8 @@ public sealed class StaffController(SchedulingDbContext db) : ControllerBase
 }
 
 public sealed record StaffDto(int Id, string? Email, string FullName, StaffRole Role, EmploymentType EmploymentType, bool IsActive, int SessionAssignments);
+
+public sealed record EmailCheckResultDto(bool IsAvailable, string? Reason = null);
 
 public sealed record SaveStaffRequest(string? Email, string FullName, StaffRole Role, EmploymentType EmploymentType = EmploymentType.FullTime, bool? IsActive = null);
 
