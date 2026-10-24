@@ -394,6 +394,25 @@
 .ucard:hover .ucard-drag-hint { opacity: 1; }
 .ucard:hover .ucard-type-badge { visibility: hidden; }
 
+/* Extra-slot badge: shown when all groups already have a session and this card adds another time slot */
+.ucard-extra-badge {
+  flex-shrink: 0;
+  align-self: flex-start;
+  height: 18px;
+  padding: 0 7px;
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--warn) 30%, transparent);
+  cursor: default;
+}
+
 /* ── Timetable main area ────────────────────────────────── */
 .tt-main {
   display: flex;

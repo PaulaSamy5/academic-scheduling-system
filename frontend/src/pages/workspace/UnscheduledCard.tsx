@@ -19,6 +19,12 @@ export interface UnscheduledItem {
   /** Where the staff come from: the offering's default, a choice made for this session only, or nobody yet. */
   staffSource: 'offering' | 'session' | 'none'
   isOnline: boolean
+  /**
+   * True when all groups are already covered by at least one session of this type and this card represents an
+   * additional time slot (multi-cohort / multi-section scheduling). The scheduler should deselect already-covered
+   * groups before placing.
+   */
+  isExtraSlot?: boolean
 }
 
 const TYPE_ICON = { Lecture: Presentation, Tutorial: BookOpen, Lab: FlaskConical } as const
@@ -70,7 +76,6 @@ export function UnscheduledCard({
         <GripVertical size={14} />
       </span>
 
-      {/* Header: type tile · code + name · type pill */}
       <div className="ucard-top">
         <span className="ucard-icon" aria-hidden><TypeIcon size={15} /></span>
         <div className="ucard-title">
@@ -78,6 +83,11 @@ export function UnscheduledCard({
           <span className="ucard-name" title={item.courseName}>{item.courseName}</span>
         </div>
         <span className="ucard-type-badge">{item.type}</span>
+        {item.isExtraSlot && (
+          <span className="ucard-extra-badge" title="All groups already have a lecture — add another time slot for a different cohort">
+            +slot
+          </span>
+        )}
       </div>
 
       {/* Details: duration · staff · groups */}

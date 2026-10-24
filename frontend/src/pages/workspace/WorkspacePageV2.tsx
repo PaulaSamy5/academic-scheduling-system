@@ -169,8 +169,12 @@ function hasGrouplessSession(sessions: Session[], offeringId: number, type: Sess
  * Level timetable cards. They come from each offering's audiences, so they exist before any group does.
  *  - A level that is not divided into groups (no group covers the course): Lecture, Tutorial and Lab cards for the
  *    whole level audience, one cohort. Place them now; assign groups later if the level is divided.
- *  - Groups exist: one Lecture card pre-filled with the groups that still have no lecture of it. Nothing is forced: untick
- *    groups when placing it to make a subset and the card stays for the rest, so a lecture can be shared or repeated.
+ *  - Groups exist:
+ *      • If not all groups have a lecture yet: card is pre-filled with only the pending groups.
+ *      • If every group already has a lecture: card is still shown (pre-filled with ALL covered groups) so additional
+ *        time slots can be scheduled for different cohorts (e.g. Group A on Monday, Group B on Tuesday).
+ *        The user deselects groups that are already covered before placing. (R-SES-12 allows multiple sessions per
+ *        offering/type as long as room, staff and group-overlap rules are satisfied.)
  *    Tutorials and labs are then planned per group, in the Group timetable.
  * A session saved without groups is the one to assign groups to later, so no second card is offered for it.
  */
@@ -188,10 +192,20 @@ function buildLevelItems(
       }
       continue
     }
+    // Skip when a groupless session already exists (groups are assigned there, not via a new card).
     if (hasGrouplessSession(sessions, o.id, 'Lecture')) continue
     const attending = groupsWithSession(sessions, o.id, 'Lecture')
     const pending = covered.filter((g) => !attending.has(g.id))
-    if (pending.length > 0) items.push(cardFor(o, 'Lecture', pending, maxPeriodsPerSession, `${o.id}::Lecture::level`))
+    if (pending.length > 0) {
+      // Standard case: some groups still need their first lecture slot.
+      items.push(cardFor(o, 'Lecture', pending, maxPeriodsPerSession, `${o.id}::Lecture::level`))
+    } else {
+      // All groups have at least one lecture — keep the card so the scheduler can add a second
+      // time slot for a different cohort subset (multi-section / multi-time-slot pattern).
+      // Pre-fill ALL covered groups so the scheduler can deselect the ones already covered for this slot.
+      const extraCard = cardFor(o, 'Lecture', covered, maxPeriodsPerSession, `${o.id}::Lecture::extra`)
+      items.push({ ...extraCard, isExtraSlot: true })
+    }
   }
   return items
 }
