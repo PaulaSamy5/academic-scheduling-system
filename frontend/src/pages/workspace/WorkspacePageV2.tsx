@@ -39,7 +39,7 @@ import { Link } from 'react-router-dom'
 import { ApiError } from '../../api/client'
 import { keys, schedulingApi, useCourses, useGroups, useOfferings, usePrograms, useSections, useTimetable } from '../../api/hooks'
 import { LEVELS, periodsFor, typesOffered } from '../../api/types'
-import { groupRoomsByCategory } from '../../api/roomCategories'
+import { getRoomBadgeLabel, groupRoomsByCategory } from '../../api/roomCategories'
 import type {
   Group,
   Offering,
@@ -1137,7 +1137,7 @@ function PlacementPopup({
                         onClick={() => setRoomId(r.id)}
                       >
                         {r.code}
-                        <small>{r.type}</small>
+                        <small>{getRoomBadgeLabel(r)}</small>
                       </button>
                     ))}
                   </div>

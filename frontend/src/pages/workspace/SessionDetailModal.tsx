@@ -47,7 +47,7 @@ import type {
   StaffRole,
 } from '../../api/types'
 import { periodRange, roleLabel } from '../../api/types'
-import { groupRoomsByCategory } from '../../api/roomCategories'
+import { getRoomBadgeLabel, groupRoomsByCategory } from '../../api/roomCategories'
 import { compositionFromSession, toDraft } from './draft'
 import './session-modal.css'
 
@@ -556,7 +556,7 @@ function EditPane({
                           onClick={() => setRoomId(roomId === r.id ? null : r.id)}
                         >
                           {r.code}
-                          <small>{r.type}</small>
+                          <small>{getRoomBadgeLabel(r)}</small>
                         </button>
                       ))}
                     </div>

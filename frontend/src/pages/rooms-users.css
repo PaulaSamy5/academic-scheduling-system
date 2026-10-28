@@ -30,9 +30,15 @@
   flex-shrink: 0;
 }
 
+.rooms-section-icon.hall {
+  background: color-mix(in srgb, #6366f1 14%, transparent);
+  color: #6366f1;
+}
+
+.rooms-section-icon.room,
 .rooms-section-icon.lecture {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  color: var(--accent);
+  background: color-mix(in srgb, #0284c7 14%, transparent);
+  color: #0284c7;
 }
 
 .rooms-section-icon.lab {
@@ -40,11 +46,23 @@
   color: var(--lab);
 }
 
+.rooms-section-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+}
+
 .rooms-section-title {
   font-size: 14px;
   font-weight: 700;
   color: var(--text);
-  flex: 1;
+}
+
+.rooms-section-subtitle {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-muted);
 }
 
 .rooms-section-count {
@@ -59,7 +77,7 @@
 
 .rooms-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
   gap: 10px;
   padding: 16px 20px;
 }
@@ -69,21 +87,36 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
-  padding: 14px 10px 12px;
+  gap: 6px;
+  padding: 13px 8px 11px;
   border-radius: 10px;
   border: 1px solid var(--border);
   background: var(--surface-2);
   cursor: pointer;
   transition: all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
   text-align: center;
+  min-height: 115px;
 }
 
 .room-chip:hover {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
   transform: translateY(-1px);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+}
+
+.room-chip.type-hall:hover {
+  border-color: #6366f1;
+  background: color-mix(in srgb, #6366f1 6%, var(--surface));
+}
+
+.room-chip.type-room:hover,
+.room-chip.type-lecture:hover {
+  border-color: #0284c7;
+  background: color-mix(in srgb, #0284c7 6%, var(--surface));
+}
+
+.room-chip.type-lab:hover {
+  border-color: var(--lab);
+  background: color-mix(in srgb, var(--lab) 6%, var(--surface));
 }
 
 .room-chip.inactive {
@@ -116,11 +149,22 @@
   width: 36px;
   height: 36px;
   border-radius: 9px;
+  transition: transform 0.15s ease;
 }
 
+.room-chip:hover .room-chip-icon {
+  transform: scale(1.06);
+}
+
+.room-chip.type-hall .room-chip-icon {
+  background: color-mix(in srgb, #6366f1 14%, transparent);
+  color: #6366f1;
+}
+
+.room-chip.type-room .room-chip-icon,
 .room-chip.type-lecture .room-chip-icon {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  color: var(--accent);
+  background: color-mix(in srgb, #0284c7 14%, transparent);
+  color: #0284c7;
 }
 
 .room-chip.type-lab .room-chip-icon {
@@ -129,25 +173,98 @@
 }
 
 .room-chip-code {
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 700;
   color: var(--text);
   letter-spacing: 0.01em;
   line-height: 1.2;
 }
 
+.room-chip-badge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  letter-spacing: 0.01em;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.room-chip-badge.hall {
+  background: color-mix(in srgb, #6366f1 12%, transparent);
+  color: #6366f1;
+  border: 1px solid color-mix(in srgb, #6366f1 24%, transparent);
+}
+
+.room-chip-badge.room {
+  background: color-mix(in srgb, #0284c7 12%, transparent);
+  color: #0284c7;
+  border: 1px solid color-mix(in srgb, #0284c7 24%, transparent);
+}
+
+.room-chip-badge.lab {
+  background: color-mix(in srgb, var(--lab) 12%, transparent);
+  color: var(--lab);
+  border: 1px solid color-mix(in srgb, var(--lab) 24%, transparent);
+}
+
 .room-chip-edit {
-  font-size: 11px;
+  font-size: 10.5px;
   color: var(--text-faint);
   display: flex;
   align-items: center;
   gap: 3px;
   opacity: 0;
   transition: opacity 0.12s;
+  margin-top: auto;
 }
 
 .room-chip:hover .room-chip-edit {
   opacity: 1;
+}
+
+.room-dialog-classification {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.room-dialog-classification.hall {
+  background: color-mix(in srgb, #6366f1 10%, transparent);
+  border: 1px solid color-mix(in srgb, #6366f1 25%, transparent);
+  color: #6366f1;
+}
+
+.room-dialog-classification.room {
+  background: color-mix(in srgb, #0284c7 10%, transparent);
+  border: 1px solid color-mix(in srgb, #0284c7 25%, transparent);
+  color: #0284c7;
+}
+
+.room-dialog-classification.lab {
+  background: color-mix(in srgb, var(--lab) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--lab) 25%, transparent);
+  color: var(--lab);
+}
+
+@media (prefers-color-scheme: dark) {
+  .rooms-section-icon.hall,
+  .room-chip.type-hall .room-chip-icon,
+  .room-chip-badge.hall,
+  .room-dialog-classification.hall {
+    color: #818cf8;
+  }
+  .rooms-section-icon.room,
+  .room-chip.type-room .room-chip-icon,
+  .room-chip-badge.room,
+  .room-dialog-classification.room {
+    color: #38bdf8;
+  }
 }
 
 /* ═══════════════════════════════════════════════════════

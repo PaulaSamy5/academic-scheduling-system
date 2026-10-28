@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Ban, Check, DoorOpen, Globe, Star, UserRound } from 'lucide-react'
 import { ApiError } from '../../api/client'
 import { keys, schedulingApi } from '../../api/hooks'
-import { groupRoomsByCategory } from '../../api/roomCategories'
+import { getRoomBadgeLabel, groupRoomsByCategory } from '../../api/roomCategories'
 import { periodRange, roleLabel, type Group, type Offering, type SchedulingIssue, type TeachingDay } from '../../api/types'
 import { ErrorNotice, IssueList, Modal, Spinner, TypeBadge } from '../../components/ui'
 import { toDraft, type Composition } from './draft'
@@ -105,7 +105,7 @@ export default function PlacementDialog({ termId, offering, composition, slot, g
                   <div className="room-grid">
                     {list.map((r) => (
                       <button key={r.id} className={`room-btn ${roomId === r.id ? 'on' : ''}`} onClick={() => setRoomId(r.id)}>
-                        {r.code}<small>{r.type === 'Lab' ? 'Lab' : 'Lecture'}</small>
+                        {r.code}<small>{getRoomBadgeLabel(r)}</small>
                       </button>
                     ))}
                   </div>
