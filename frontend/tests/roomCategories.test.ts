@@ -10,7 +10,7 @@ import {
 import type { RoomType } from '../src/api/types.ts'
 
 describe('Room classification (Hall vs Room vs Lab)', () => {
-  it('classifies rooms ending with "01" as lecture halls (مدرجات) when type is Lecture', () => {
+  it('classifies rooms ending with "01" as lecture halls when type is Lecture', () => {
     const hallRooms = ['101', '201', '301', 'B01', 'G01', 'HALL-01', ' 101 ']
     for (const code of hallRooms) {
       assert.equal(
@@ -21,7 +21,7 @@ describe('Room classification (Hall vs Room vs Lab)', () => {
     }
   })
 
-  it('classifies all other lecture rooms as regular classrooms (قاعات عادية)', () => {
+  it('classifies all other lecture rooms as regular classrooms', () => {
     const regularRooms = ['102', '103', '104', '105', '202', '203', '209', '210', '211', '302', '311', 'B04']
     for (const code of regularRooms) {
       assert.equal(
@@ -32,7 +32,7 @@ describe('Room classification (Hall vs Room vs Lab)', () => {
     }
   })
 
-  it('keeps lab rooms separate as Lab (معامل) regardless of their code', () => {
+  it('keeps lab rooms separate as Lab regardless of their code', () => {
     const labCases: { code: string; type: RoomType }[] = [
       { code: 'LAB-1', type: 'Lab' },
       { code: 'LAB-01', type: 'Lab' },
@@ -50,17 +50,17 @@ describe('Room classification (Hall vs Room vs Lab)', () => {
     }
   })
 
-  it('provides bilingual badge labels distinguishing lecture halls, classrooms, and labs', () => {
-    assert.equal(getRoomBadgeLabel({ code: '101', type: 'Lecture' }), 'مدرج · Hall')
-    assert.equal(getRoomBadgeLabel({ code: '103', type: 'Lecture' }), 'قاعة عادية · Classroom')
-    assert.equal(getRoomBadgeLabel({ code: 'G03', type: 'Lab' }), 'معمل · Lab')
-    assert.equal(getRoomBadgeLabel({ code: '101', type: 'Lab' }), 'معمل · Lab')
+  it('provides English badge labels distinguishing lecture halls, classrooms, and labs', () => {
+    assert.equal(getRoomBadgeLabel({ code: '101', type: 'Lecture' }), 'Lecture hall')
+    assert.equal(getRoomBadgeLabel({ code: '103', type: 'Lecture' }), 'Classroom')
+    assert.equal(getRoomBadgeLabel({ code: 'G03', type: 'Lab' }), 'Lab')
+    assert.equal(getRoomBadgeLabel({ code: '101', type: 'Lab' }), 'Lab')
   })
 
-  it('provides bilingual category titles', () => {
-    assert.equal(getRoomCategoryTitle({ code: '201', type: 'Lecture' }), 'Lecture Halls (مدرجات)')
-    assert.equal(getRoomCategoryTitle({ code: '205', type: 'Lecture' }), 'Regular Classrooms (قاعات عادية)')
-    assert.equal(getRoomCategoryTitle({ code: 'B09', type: 'Lab' }), 'Labs (معامل)')
+  it('provides English category titles', () => {
+    assert.equal(getRoomCategoryTitle({ code: '201', type: 'Lecture' }), 'Lecture Halls')
+    assert.equal(getRoomCategoryTitle({ code: '205', type: 'Lecture' }), 'Regular Classrooms')
+    assert.equal(getRoomCategoryTitle({ code: 'B09', type: 'Lab' }), 'Labs')
   })
 
   it('groups rooms preserving order and separating Halls, Classrooms, and Labs', () => {
@@ -78,17 +78,17 @@ describe('Room classification (Hall vs Room vs Lab)', () => {
 
     // Halls first
     assert.equal(groups[0].key, 'Hall')
-    assert.equal(groups[0].label, 'Lecture Halls (مدرجات)')
+    assert.equal(groups[0].label, 'Lecture Halls')
     assert.deepEqual(groups[0].rooms.map((r) => r.code), ['101', '201'])
 
     // Regular Classrooms second
     assert.equal(groups[1].key, 'Room')
-    assert.equal(groups[1].label, 'Regular Classrooms (قاعات عادية)')
+    assert.equal(groups[1].label, 'Regular Classrooms')
     assert.deepEqual(groups[1].rooms.map((r) => r.code), ['103', '205'])
 
     // Labs third
     assert.equal(groups[2].key, 'Lab')
-    assert.equal(groups[2].label, 'Labs (معامل)')
+    assert.equal(groups[2].label, 'Labs')
     assert.deepEqual(groups[2].rooms.map((r) => r.code), ['G03', 'LAB-01'])
   })
 })

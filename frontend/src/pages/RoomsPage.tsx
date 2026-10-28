@@ -33,15 +33,15 @@ export default function RoomsPage() {
           <div className="stat-divider" />
           <div className="stat-chip">
             <span className="stat-value">{rooms.filter((r) => roomCategory(r) === 'Hall').length}</span>
-            <span className="stat-label">Halls (مدرجات)</span>
+            <span className="stat-label">Lecture halls</span>
           </div>
           <div className="stat-chip">
             <span className="stat-value">{rooms.filter((r) => roomCategory(r) === 'Room').length}</span>
-            <span className="stat-label">Classrooms (قاعات عادية)</span>
+            <span className="stat-label">Classrooms</span>
           </div>
           <div className="stat-chip">
             <span className="stat-value">{rooms.filter((r) => roomCategory(r) === 'Lab').length}</span>
-            <span className="stat-label">Labs (معامل)</span>
+            <span className="stat-label">Labs</span>
           </div>
           <div className="stat-divider" />
           <div className="stat-chip"><span className="stat-value ok">{rooms.filter((r) => r.isActive).length}</span><span className="stat-label">Active</span></div>
@@ -152,13 +152,13 @@ function RoomDialog({ room, onClose }: { room: Room | null; onClose: () => void 
         {code.trim() && (
           <div className={`room-dialog-classification ${previewCategory.toLowerCase()}`}>
             {previewCategory === 'Hall' && (
-              <span>🏛️ Classified as <strong>Lecture Hall (مدرج)</strong> — code ends with 01</span>
+              <span>Classified as <strong>Lecture hall</strong> — code ends with 01</span>
             )}
             {previewCategory === 'Room' && (
-              <span>📋 Classified as <strong>Regular Classroom (قاعة عادية)</strong></span>
+              <span>Classified as <strong>Regular classroom</strong></span>
             )}
             {previewCategory === 'Lab' && (
-              <span>🔬 Classified as <strong>Laboratory (معمل)</strong></span>
+              <span>Classified as <strong>Laboratory</strong></span>
             )}
           </div>
         )}
