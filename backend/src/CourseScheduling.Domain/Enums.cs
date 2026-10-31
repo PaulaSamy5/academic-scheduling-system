@@ -34,6 +34,17 @@ public enum RoomType
     Lab = 1,
 }
 
+/// <summary>
+/// Where a Session's room stands (R-ROOM-07, R-ROOM-08). Tba = deliberately not assigned yet: there is no room record, and
+/// none is invented. NeedsReview = a provisional room is stored but not confirmed; the UI shows a "Review room assignment" marker.
+/// </summary>
+public enum RoomAssignment
+{
+    Confirmed = 0,
+    Tba = 1,
+    NeedsReview = 2,
+}
+
 /// <summary>Staff types (R-STF-01).</summary>
 public enum StaffRole
 {

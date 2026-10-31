@@ -1,5 +1,6 @@
-import type { Offering, Participation, Session, SessionDraft, SessionGroupInput, SessionType, TeachingDay } from '../../api/types'
+import type { Offering, Participation, RoomAssignment, Session, SessionDraft, SessionGroupInput, SessionType, TeachingDay } from '../../api/types'
 import { canTeach, periodsFor } from '../../api/types'
+import { draftRoomFields } from '../../api/roomStatus'
 
 /** What the scheduler is composing in the left panel before dropping it on the timetable. */
 export interface Composition {
@@ -13,7 +14,7 @@ export interface Composition {
   splitLabel: string
   offeringStaffIds: number[]
   /** The existing session's time/room (edit mode), so "keep current time" is possible. */
-  current?: { day: TeachingDay; startPeriod: number; roomId: number | null }
+  current?: { day: TeachingDay; startPeriod: number; roomId: number | null; roomStatus: RoomAssignment }
 }
 
 /**
@@ -54,7 +55,7 @@ export function compositionFromSession(session: Session): Composition {
     groups: session.groups.map((g) => ({ groupId: g.groupId, participation: g.participation, partStudentCount: g.partStudentCount })),
     splitLabel: session.splitLabel ?? '',
     offeringStaffIds: session.staff.map((s) => s.offeringStaffId),
-    current: { day: session.day, startPeriod: session.startPeriod, roomId: session.roomId },
+    current: { day: session.day, startPeriod: session.startPeriod, roomId: session.roomId, roomStatus: session.roomStatus ?? 'Confirmed' },
   }
 }
 
@@ -73,6 +74,7 @@ export function toDraft(
   slot?: { day: TeachingDay; startPeriod: number },
   roomId: number | null = null,
   offeringStaffIds: number[] = c.offeringStaffIds,
+  roomStatus: RoomAssignment = 'Confirmed',
 ): SessionDraft {
   return {
     offeringId: c.offeringId,
@@ -81,7 +83,7 @@ export function toDraft(
     day: slot?.day ?? null,
     startPeriod: slot?.startPeriod ?? null,
     periodCount: c.periodCount,
-    roomId: c.isOnline ? null : roomId,
+    ...draftRoomFields(c.isOnline, roomId, roomStatus),
     splitLabel: c.groups.some((g) => g.participation === 'Part') ? c.splitLabel.trim() || null : null,
     groups: c.groups.map((g) => ({
       groupId: g.groupId,

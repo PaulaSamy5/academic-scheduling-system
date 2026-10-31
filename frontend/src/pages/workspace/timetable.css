@@ -704,6 +704,10 @@
 .tt-chip-line > .tt-chip-room { flex-shrink: 0; overflow: visible; font-weight: 700; color: var(--text); }
 .tt-chip-pending { color: var(--text-faint); font-style: italic; }
 .tt-chip-line.is-pending { color: var(--text-faint); }
+.tt-chip-line > .tt-chip-room.is-pending { font-style: italic; font-weight: 600; color: var(--text-faint); }
+/* R-ROOM-08: a provisional room is flagged, never shown as confirmed */
+.tt-chip-line.tt-chip-review { color: var(--warn); font-weight: 700; }
+.tt-chip-line.tt-chip-review svg { color: var(--warn); }
 .tt-chip-cont { font-style: italic; color: var(--text-faint); font-size: 10px; }
 
 /* overflow "+N more" button */

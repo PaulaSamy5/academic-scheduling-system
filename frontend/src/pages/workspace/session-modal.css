@@ -782,3 +782,7 @@
   .sdm-confirm { grid-template-columns: 1fr; row-gap: 10px; }
   .sdm-actions .sdm-confirm-actions .sdm-btn { flex: 1 1 100%; }
 }
+
+/* Provisional-room checkbox row (R-ROOM-08) */
+.sdm-check-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 12.5px; color: var(--text-muted); cursor: pointer; }
+.sdm-check-row input { accent-color: var(--accent); }

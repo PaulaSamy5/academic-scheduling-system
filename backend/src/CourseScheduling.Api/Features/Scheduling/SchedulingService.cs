@@ -50,7 +50,7 @@ public sealed class SchedulingService(SchedulingDbContext db, TimetableLoader lo
         var existing = request.SessionId is { } id ? await LoadSessionAsync(id, termId, ct) : null;
         var loaded = await loader.LoadAsync(termId, draft.Groups.Select(g => g.GroupId), ct);
         var (candidate, preIssues, offeringStaff) = await BuildCandidateAsync(termId, draft, existing, ct);
-        var mode = draft.IsOnline || draft.RoomId.HasValue ? EvaluationMode.Final : EvaluationMode.SlotPreview;
+        var mode = draft.IsOnline || draft.RoomId.HasValue || draft.RoomStatus == RoomAssignment.Tba ? EvaluationMode.Final : EvaluationMode.SlotPreview;
         var evaluation = ConflictEngine.Evaluate(candidate, loaded.Schedule, mode);
         var issues = preIssues.Concat(evaluation.Issues).ToList();
 
@@ -223,6 +223,7 @@ public sealed class SchedulingService(SchedulingDbContext db, TimetableLoader lo
             IsOnline = draft.IsOnline,
             Span = new PeriodSpan(draft.Day ?? TeachingDay.Saturday, draft.StartPeriod ?? 1, draft.PeriodCount),
             RoomId = draft.RoomId,
+            RoomStatus = draft.IsOnline ? RoomAssignment.Confirmed : draft.RoomStatus,
             RoomIsNewSelection = existing is null || existing.RoomId != draft.RoomId,
             Groups = groups,
             Staff = staff,
@@ -243,6 +244,7 @@ public sealed class SchedulingService(SchedulingDbContext db, TimetableLoader lo
         session.StartPeriod = draft.StartPeriod!.Value;
         session.PeriodCount = draft.PeriodCount;
         session.RoomId = draft.IsOnline ? null : draft.RoomId;
+        session.RoomStatus = draft.IsOnline ? RoomAssignment.Confirmed : draft.RoomStatus;
         session.SplitLabel = Text.Optional(draft.SplitLabel);
         session.UpdatedAtUtc = now;
 
@@ -295,6 +297,7 @@ public sealed class SchedulingService(SchedulingDbContext db, TimetableLoader lo
             IsOnline = s.IsOnline,
             Span = new PeriodSpan(s.Day, s.StartPeriod, s.PeriodCount),
             RoomId = s.RoomId,
+            RoomStatus = s.RoomStatus,
             RoomIsNewSelection = false,
             Groups = s.Groups.Select(g => new CandidateGroup(g.GroupId, g.Participation, g.PartStudentCount, false)).ToList(),
             Staff = s.Staff.Select(st => new CandidateStaff(st.OfferingStaff.StaffMemberId, st.OfferingStaff.RoleAtAssignment, false)).ToList(),
@@ -320,6 +323,7 @@ public sealed class SchedulingService(SchedulingDbContext db, TimetableLoader lo
         s.PeriodCount,
         s.RoomId,
         s.Room?.Code,
+        s.RoomStatus,
         s.SplitLabel,
         s.Groups
             .OrderBy(g => g.Group.Name)

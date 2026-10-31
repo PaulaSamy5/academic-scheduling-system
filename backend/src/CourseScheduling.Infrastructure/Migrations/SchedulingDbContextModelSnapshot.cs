@@ -668,6 +668,14 @@ namespace CourseScheduling.Infrastructure.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("room_id");
 
+                    b.Property<string>("RoomStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("Confirmed")
+                        .HasColumnName("room_status");
+
                     b.Property<string>("SplitLabel")
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)")
@@ -705,7 +713,7 @@ namespace CourseScheduling.Infrastructure.Migrations
 
                     b.ToTable("sessions", null, t =>
                         {
-                            t.HasCheckConstraint("ck_sessions_online_room", "(is_online AND room_id IS NULL) OR (NOT is_online AND room_id IS NOT NULL)");
+                            t.HasCheckConstraint("ck_sessions_online_room", "(is_online AND room_id IS NULL AND room_status = 'Confirmed') OR (NOT is_online AND room_id IS NOT NULL AND room_status IN ('Confirmed', 'NeedsReview')) OR (NOT is_online AND room_id IS NULL AND room_status = 'Tba')");
 
                             t.HasCheckConstraint("ck_sessions_period_count", "period_count >= 1");
 

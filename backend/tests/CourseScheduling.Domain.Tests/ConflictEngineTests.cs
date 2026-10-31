@@ -374,6 +374,51 @@ public class ConflictEngineTests
         Assert.True(ConflictEngine.Evaluate(candidate, Schedule(), EvaluationMode.SlotPreview).IsAllowed);
     }
 
+    // R-ROOM-07: the room may be left TBA, with no room record standing in for it.
+    [Fact]
+    public void Tba_room_is_allowed_without_a_room_and_is_reported_as_pending()
+    {
+        var candidate = Candidate(SessionType.Lecture, Mon(1), null, [Whole(GroupA)]) with { RoomStatus = RoomAssignment.Tba };
+        var e = ConflictEngine.Evaluate(candidate, Schedule());
+        Assert.True(e.IsAllowed);
+        Assert.Contains(e.Issues, i => i.Code == IssueCodes.RoomPending && i.Severity == IssueSeverity.Info);
+    }
+
+    [Fact]
+    public void Tba_room_does_not_clash_with_another_tba_session_at_the_same_time()
+    {
+        var other = Existing(7, Mon(1), null, [WholeA(GroupB)]);
+        var candidate = Candidate(SessionType.Lecture, Mon(1), null, [Whole(GroupA)]) with { RoomStatus = RoomAssignment.Tba };
+        Assert.True(ConflictEngine.Evaluate(candidate, Schedule(TermType.Fall, other)).IsAllowed);
+    }
+
+    [Fact]
+    public void Tba_room_cannot_also_carry_a_room()
+    {
+        var candidate = Candidate(SessionType.Lecture, Mon(1), RoomB01, [Whole(GroupA)]) with { RoomStatus = RoomAssignment.Tba };
+        Assert.Contains(IssueCodes.RoomTbaWithRoom, ConflictCodes(ConflictEngine.Evaluate(candidate, Schedule())));
+    }
+
+    // R-ROOM-08: a provisional room is a real room (so it is still checked for clashes) that is flagged for review.
+    [Fact]
+    public void Provisional_room_is_checked_like_any_room_and_flagged_for_review()
+    {
+        var candidate = Candidate(SessionType.Lecture, Mon(1), RoomB01, [Whole(GroupA)]) with { RoomStatus = RoomAssignment.NeedsReview };
+        var e = ConflictEngine.Evaluate(candidate, Schedule());
+        Assert.True(e.IsAllowed);
+        Assert.Contains(e.Issues, i => i.Code == IssueCodes.RoomUnderReview && i.Severity == IssueSeverity.Info);
+
+        var taken = Existing(7, Mon(1), RoomB01, [WholeA(GroupB)]);
+        Assert.Contains(IssueCodes.RoomOverlap, ConflictCodes(ConflictEngine.Evaluate(candidate, Schedule(TermType.Fall, taken))));
+    }
+
+    [Fact]
+    public void Provisional_room_without_a_room_is_still_rejected()
+    {
+        var candidate = Candidate(SessionType.Lecture, Mon(1), null, [Whole(GroupA)]) with { RoomStatus = RoomAssignment.NeedsReview };
+        Assert.Contains(IssueCodes.RoomRequired, ConflictCodes(ConflictEngine.Evaluate(candidate, Schedule())));
+    }
+
     [Fact]
     public void Available_rooms_exclude_occupied_and_inactive_rooms()
     {

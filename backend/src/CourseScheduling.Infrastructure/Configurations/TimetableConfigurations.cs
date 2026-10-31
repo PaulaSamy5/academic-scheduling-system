@@ -97,9 +97,14 @@ internal sealed class SessionConfiguration : IEntityTypeConfiguration<Session>
             t.HasCheckConstraint("ck_sessions_start_period", $"start_period BETWEEN 1 AND {SchedulingRules.PeriodsPerDay}");
             t.HasCheckConstraint("ck_sessions_period_count", "period_count >= 1");
             t.HasCheckConstraint("ck_sessions_within_day", $"start_period + period_count - 1 <= {SchedulingRules.PeriodsPerDay}");
-            // R-SES-09 / A3: online ⇔ no room.
-            t.HasCheckConstraint("ck_sessions_online_room", "(is_online AND room_id IS NULL) OR (NOT is_online AND room_id IS NOT NULL)");
+            // R-SES-09 / A3: online => no room. R-ROOM-07/08: an in-person session has a room, unless its room is explicitly TBA
+            // (then it has none, and no placeholder room record exists); a provisional room is stored but flagged for review.
+            t.HasCheckConstraint("ck_sessions_online_room",
+                "(is_online AND room_id IS NULL AND room_status = 'Confirmed') " +
+                "OR (NOT is_online AND room_id IS NOT NULL AND room_status IN ('Confirmed', 'NeedsReview')) " +
+                "OR (NOT is_online AND room_id IS NULL AND room_status = 'Tba')");
         });
+        b.Property(x => x.RoomStatus).HasDefaultValue(RoomAssignment.Confirmed);
         b.Property(x => x.SplitLabel).HasMaxLength(50);
         b.HasOne(x => x.Offering).WithMany(o => o.Sessions).HasForeignKey(x => x.OfferingId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<Term>().WithMany().HasForeignKey(x => x.TermId).OnDelete(DeleteBehavior.Restrict);

@@ -76,6 +76,8 @@ Last updated: 2026-09-28
 | R-ROOM-04 | No rule links a Session Type to a Room Type until the product owner defines one. |
 | R-ROOM-05 | There are **no online rooms**. Rooms **206, 212 and 213 are not included** unless explicitly added back later. |
 | R-ROOM-06 | When a Session is placed on a day and periods, the system **shows only the physical rooms that are free** at that exact time, and the scheduler **picks from that list**. The scheduler never has to check occupied rooms by hand. |
+| R-ROOM-07 | A Session may be saved with its **room left TBA** (decision 2026-10-28). TBA means **no room**: the Session has no room record and **no placeholder room is ever created**. A TBA Session is skipped by room-overlap checks (nothing to clash with), shows a clear "room TBA" indicator, and can be given a room later. A room cannot be chosen while TBA is set. |
+| R-ROOM-08 | A Session may carry a **provisional room** that still needs checking (decision 2026-10-28). It is a **real room**, checked for clashes like any other, plus a visible **"Review room assignment"** marker on the Session and on its course until the room is confirmed or changed. A provisional room is never treated as confirmed. |
 
 ## 7. Groups
 
@@ -182,6 +184,7 @@ An overlap means sharing at least one period on the same day in the same term.
 | R-GC-03 | **Different splits of the same parent Group** may overlap (same course or different courses), subject to R-GC-04. |
 | R-GC-06 | Sessions with completely **different Groups** have no Group conflict. Room and staff rules still apply. |
 | R-CF-08 | **TBA Sessions** are skipped for staff checks because no staff are assigned. |
+| R-CF-10 | A Session whose **room is TBA** (R-ROOM-07) is skipped for room checks because no room is assigned. |
 
 ### 12.3 Warnings (placement allowed)
 
@@ -190,6 +193,7 @@ An overlap means sharing at least one period on the same day in the same term.
 | R-GC-07 | A student count needed for R-GC-04 is **unknown**. The placement is **allowed** with a clear warning that capacity could not be verified. |
 | R-CF-09 | An **inactive** staff member is still assigned to existing Sessions (R-STF-16). |
 | — | A Session has **pending staff assignment (TBA)**. This is shown as an indicator (R-STF-12). |
+| — | A Session has a **TBA room** (R-ROOM-07) or a **provisional room to review** (R-ROOM-08). Both are shown as indicators; neither blocks saving. |
 
 ### 12.4 Conflict engine principles
 
@@ -270,3 +274,4 @@ These later-phase questions do **not** block the domain model:
 | 2026-10-16 | **Sign-in added (partly resolves OQ-LATER-02):** e-mail + password accounts, created only by an admin (no self-registration); every signed-in user can manage the schedule, admins also manage accounts; all API endpoints require sign-in; disabled accounts are signed out at once. Per-person roles remain future work. Deployment: see `docs/DEPLOYMENT.md` (OQ-LATER-06). |
 | 2026-10-17 | **Delete a Group that is on the timetable (amends R-GRP-11):** allowed only through an explicit "remove from timetable" step with a visible impact list and an acknowledgement; its own-only sessions are deleted, shared sessions lose the Group. |
 | 2026-10-22 | **Primary Doctor is optional (R-STF-09):** several Doctors with no primary is valid, and nothing picks one for the person (adding the first Doctor, removing the primary, saving yearly staff, recognising existing records, reusing or copying staff, adding to an offering all leave it empty unless a primary is explicitly chosen). At most one is still enforced. Pressing the star of the primary clears it. |
+| 2026-10-28 | **TBA room and provisional-room marker (R-ROOM-07, R-ROOM-08, R-CF-10):** the room of a Session may be left TBA (no room record, no placeholder), and a provisional room carries a "Review room assignment" marker until it is confirmed or changed. Staff TBA already existed (R-STF-12). Lecture halls are the rooms whose code ends in 01; other lecture rooms are regular classrooms; labs stay separate (display only, no rule change). |

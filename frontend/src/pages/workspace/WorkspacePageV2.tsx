@@ -40,6 +40,7 @@ import { ApiError } from '../../api/client'
 import { keys, schedulingApi, useCourses, useGroups, useOfferings, usePrograms, useSections, useTimetable } from '../../api/hooks'
 import { LEVELS, periodsFor, typesOffered } from '../../api/types'
 import { getRoomBadgeLabel, groupRoomsByCategory } from '../../api/roomCategories'
+import { REVIEW_ROOM_LABEL, ROOM_TBA_LABEL, isRoomTba, needsRoomReview, pickRoom, pickTba, roomChoiceFrom, roomIdOf, roomReady, roomStatusOf, setReview } from '../../api/roomStatus'
 import type {
   Group,
   Offering,
@@ -548,6 +549,8 @@ export default function WorkspacePageV2() {
   // ── Stats ─────────────────────────────────────────────────────────────────
   const flagged = visibleSessions.filter((s) => s.issues.length > 0).length
   const tba = visibleSessions.filter((s) => s.isStaffPending).length
+  const roomsToReview = visibleSessions.filter(needsRoomReview).length
+  const roomTba = visibleSessions.filter(isRoomTba).length
   const total = visibleSessions.length
 
   // ── No term state ─────────────────────────────────────────────────────────
@@ -743,6 +746,18 @@ export default function WorkspacePageV2() {
           <span className="tt-statusbar-stat">
             <span className="tt-statusbar-dot" />
             <strong>{tba}</strong> staff TBA
+          </span>
+        )}
+        {roomTba > 0 && (
+          <span className="tt-statusbar-stat">
+            <span className="tt-statusbar-dot" />
+            <strong>{roomTba}</strong> room TBA
+          </span>
+        )}
+        {roomsToReview > 0 && (
+          <span className="tt-statusbar-stat" title="Sessions whose room is provisional and has not been confirmed yet">
+            <span className="tt-statusbar-dot warn" />
+            <strong style={{ color: 'var(--warn)' }}>{roomsToReview}</strong> {REVIEW_ROOM_LABEL.toLowerCase()}
           </span>
         )}
         {timetable.isLoading && <span className="faint">Loading…</span>}
@@ -998,13 +1013,14 @@ function PlacementPopup({
   onDone: () => void
 }) {
   const client = useQueryClient()
-  const [roomId, setRoomId] = useState<number | null>(composition.current?.roomId ?? null)
+  const [room, setRoom] = useState(() => roomChoiceFrom(composition.current))
+  const roomId = roomIdOf(room)
   const [staffIds, setStaffIds] = useState<number[]>(composition.offeringStaffIds)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<unknown>(null)
   const [rejected, setRejected] = useState<SchedulingIssue[]>([])
 
-  const draft = toDraft(composition, slot, roomId, staffIds)
+  const draft = toDraft(composition, slot, roomId, staffIds, roomStatusOf(room))
   const check = useQuery({
     queryKey: ['check', termId, composition.sessionId ?? null, draft],
     queryFn: () => schedulingApi.check(termId, draft, composition.sessionId),
@@ -1018,7 +1034,7 @@ function PlacementPopup({
   const canPlace =
     !!check.data &&
     check.data.isAllowed &&
-    (composition.isOnline || (roomId !== null && chosenRoomFree)) &&
+    roomReady(room, composition.isOnline, chosenRoomFree) &&
     !check.isFetching
 
   const groupNames = composition.groups
@@ -1110,40 +1126,72 @@ function PlacementPopup({
             <Globe size={15} />
             <span>Online session — no room needed.</span>
           </div>
-        ) : !check.data ? (
-          <Spinner label="Finding free rooms…" />
-        ) : rooms.length === 0 ? (
-          <div className="notice notice-bad">
-            <Ban size={15} />
-            <span>Every room is occupied at this time. Choose another slot or mark as online.</span>
-          </div>
         ) : (
           <>
-            <span className="faint">
-              {rooms.length} room{rooms.length !== 1 ? 's' : ''} free for{' '}
-              {periodRange(slot.startPeriod, composition.periodCount)}. Occupied rooms are hidden.
-            </span>
-            {groupRoomsByCategory(rooms).map(({ key, label, rooms: list }) => {
-              return (
-                <div key={key} className="stack-sm" role="group" aria-label={`${label}, ${list.length} available`}>
-                  <span className="faint" style={{ fontWeight: 700, fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                    {label} <span className="room-count">{list.length}</span>
-                  </span>
-                  <div className="room-grid">
-                    {list.map((r) => (
-                      <button
-                        key={r.id}
-                        className={`room-btn ${roomId === r.id ? 'on' : ''}`}
-                        onClick={() => setRoomId(r.id)}
-                      >
-                        {r.code}
-                        <small>{getRoomBadgeLabel(r)}</small>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )
-            })}
+            <div className="row-wrap">
+              <button
+                type="button"
+                className={`chip-toggle ${room.tba ? 'on' : ''}`}
+                aria-pressed={room.tba}
+                onClick={() => setRoom(room.tba ? { roomId: null, tba: false, review: false } : pickTba())}
+              >
+                {ROOM_TBA_LABEL}
+                <span className="faint">decide later</span>
+              </button>
+            </div>
+            {room.tba ? (
+              <div className="notice notice-info">
+                <DoorOpen size={15} />
+                <span>Room TBA — this session is saved without a room, and no room is reserved. Choose one later from the session.</span>
+              </div>
+            ) : !check.data ? (
+              <Spinner label="Finding free rooms…" />
+            ) : rooms.length === 0 ? (
+              <div className="notice notice-bad">
+                <Ban size={15} />
+                <span>Every room is occupied at this time. Choose another slot, mark the room TBA, or mark as online.</span>
+              </div>
+            ) : (
+              <>
+                <span className="faint">
+                  {rooms.length} room{rooms.length !== 1 ? 's' : ''} free for{' '}
+                  {periodRange(slot.startPeriod, composition.periodCount)}. Occupied rooms are hidden.
+                </span>
+                {groupRoomsByCategory(rooms).map(({ key, label, rooms: list }) => {
+                  return (
+                    <div key={key} className="stack-sm" role="group" aria-label={`${label}, ${list.length} available`}>
+                      <span className="faint" style={{ fontWeight: 700, fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                        {label} <span className="room-count">{list.length}</span>
+                      </span>
+                      <div className="room-grid">
+                        {list.map((r) => (
+                          <button
+                            key={r.id}
+                            className={`room-btn ${roomId === r.id ? 'on' : ''}`}
+                            onClick={() => setRoom(pickRoom(room, r.id))}
+                          >
+                            {r.code}
+                            <small>{getRoomBadgeLabel(r)}</small>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )
+                })}
+              </>
+            )}
+            {roomId !== null && !room.tba && (
+              <label className="row" style={{ gap: 8, fontSize: 12 }}>
+                <input type="checkbox" checked={room.review} onChange={(e) => setRoom(setReview(room, e.target.checked))} />
+                <span>Mark this room as provisional — shows “{REVIEW_ROOM_LABEL}” until it is confirmed</span>
+              </label>
+            )}
+            {room.review && roomId !== null && (
+              <div className="notice notice-warn">
+                <TriangleAlert size={15} />
+                <span>{REVIEW_ROOM_LABEL}: this room is not confirmed yet.</span>
+              </div>
+            )}
           </>
         )}
       </section>
@@ -1192,7 +1240,13 @@ function PlacementPopup({
             })}
           </div>
         )}
-        <span className="faint">Leave empty to save as TBA.</span>
+        <div className="row-wrap">
+          <button type="button" className={`chip-toggle ${staffIds.length === 0 ? 'on' : ''}`} aria-pressed={staffIds.length === 0} onClick={() => setStaffIds([])}>
+            Staff TBA
+            <span className="faint">decide later</span>
+          </button>
+        </div>
+        <span className="faint">Staff TBA saves the session with no teaching staff; assign them later from the session.</span>
       </section>
 
       {/* Conflict / warning check */}
@@ -1206,7 +1260,7 @@ function PlacementPopup({
         ) : (
           <Spinner label="Checking…" />
         )}
-        {!composition.isOnline && roomId === null && check.data?.isAllowed && rooms.length > 0 && (
+        {!composition.isOnline && !room.tba && roomId === null && check.data?.isAllowed && rooms.length > 0 && (
           <div className="notice notice-info">
             <DoorOpen size={15} />
             <span>Select a room to continue.</span>

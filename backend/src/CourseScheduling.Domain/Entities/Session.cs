@@ -18,6 +18,10 @@ public class Session
     public int? RoomId { get; set; }
     public Room? Room { get; set; }
 
+    /// <summary>Confirmed (the normal case), Tba (RoomId is null on purpose, R-ROOM-07) or NeedsReview (RoomId is provisional, R-ROOM-08).
+    /// Always Confirmed for an online session.</summary>
+    public RoomAssignment RoomStatus { get; set; } = RoomAssignment.Confirmed;
+
     /// <summary>Display-only label for a temporary split such as "G1". Never used for identity (R-SPL-04).</summary>
     public string? SplitLabel { get; set; }
 

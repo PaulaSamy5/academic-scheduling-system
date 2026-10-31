@@ -34,6 +34,9 @@ public sealed record PlacementCandidate
     public required PeriodSpan Span { get; init; }
     public int? RoomId { get; init; }
 
+    /// <summary>Tba: no room on purpose (R-ROOM-07). NeedsReview: the room is provisional (R-ROOM-08). Ignored for an online session.</summary>
+    public RoomAssignment RoomStatus { get; init; } = RoomAssignment.Confirmed;
+
     /// <summary>False when an existing Session keeps its current room (so a later-deactivated room is not re-rejected).</summary>
     public bool RoomIsNewSelection { get; init; } = true;
     public IReadOnlyList<CandidateGroup> Groups { get; init; } = [];
@@ -149,6 +152,9 @@ public static class IssueCodes
     public const string InvalidPartCount = "InvalidPartCount";
     public const string OnlineWithRoom = "OnlineWithRoom";
     public const string RoomRequired = "RoomRequired";
+    public const string RoomPending = "RoomPending";
+    public const string RoomTbaWithRoom = "RoomTbaWithRoom";
+    public const string RoomUnderReview = "RoomUnderReview";
     public const string UnknownRoom = "UnknownRoom";
     public const string RoomInactive = "RoomInactive";
     public const string RoomOverlap = "RoomOverlap";

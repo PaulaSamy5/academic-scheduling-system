@@ -15,7 +15,8 @@ public sealed record SessionDraft(
     int? RoomId,
     string? SplitLabel,
     IReadOnlyList<SessionGroupInput> Groups,
-    IReadOnlyList<int> OfferingStaffIds);
+    IReadOnlyList<int> OfferingStaffIds,
+    RoomAssignment RoomStatus = RoomAssignment.Confirmed);   // Tba: RoomId stays null on purpose (R-ROOM-07); NeedsReview: RoomId is provisional (R-ROOM-08)
 
 public sealed record SessionGroupInput(int GroupId, Participation Participation, int? PartStudentCount);
 
@@ -65,6 +66,7 @@ public sealed record SessionDto(
     int PeriodCount,
     int? RoomId,
     string? RoomCode,
+    RoomAssignment RoomStatus,
     string? SplitLabel,
     IReadOnlyList<SessionGroupDto> Groups,
     IReadOnlyList<SessionStaffDto> Staff,

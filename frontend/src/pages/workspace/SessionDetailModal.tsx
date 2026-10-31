@@ -48,6 +48,7 @@ import type {
 } from '../../api/types'
 import { periodRange, roleLabel } from '../../api/types'
 import { getRoomBadgeLabel, groupRoomsByCategory } from '../../api/roomCategories'
+import { REVIEW_ROOM_LABEL, ROOM_TBA_LABEL, isRoomTba, needsRoomReview, pickRoom, pickTba, roomChoiceFrom, roomIdOf, roomReady, roomStatusOf, setReview } from '../../api/roomStatus'
 import { compositionFromSession, toDraft } from './draft'
 import './session-modal.css'
 
@@ -263,8 +264,11 @@ function ViewPane({
                 </>
               ) : (
                 <>
-                  <strong>Room {session.roomCode ?? '—'}</strong>
-                  <small>{session.roomCode ? 'In person' : 'No room chosen'}</small>
+                  <strong>{isRoomTba(session) ? ROOM_TBA_LABEL : `Room ${session.roomCode ?? '—'}`}</strong>
+                  <small>{isRoomTba(session) ? 'No room assigned yet' : session.roomCode ? 'In person' : 'No room chosen'}</small>
+                  {needsRoomReview(session) && (
+                    <span className="sdm-badge sdm-badge-warn" title="This room is provisional and not confirmed yet">{REVIEW_ROOM_LABEL}</span>
+                  )}
                 </>
               )}
             </span>
@@ -420,7 +424,8 @@ function EditPane({
     .filter((g) => !groupQuery.trim() || g.displayName.toLowerCase().includes(groupQuery.trim().toLowerCase()))
 
   // Room state — initialised from session
-  const [roomId, setRoomId] = useState<number | null>(session.roomId)
+  const [room, setRoom] = useState(() => roomChoiceFrom(session))
+  const roomId = roomIdOf(room)
   // Selected offering-staff IDs (these are OfferingStaff.Id, not StaffMember.Id)
   const [staffIds, setStaffIds] = useState<number[]>(
     session.staff.map((s) => s.offeringStaffId)
@@ -433,7 +438,7 @@ function EditPane({
   // (offering is fetched via check endpoint - no direct access needed here)
 
   // Build the draft at the *current* slot (no day/period change here — move is a separate action)
-  const draft = toDraft({ ...composition, groups: groupInputs }, { day: session.day, startPeriod: session.startPeriod }, roomId, staffIds)
+  const draft = toDraft({ ...composition, groups: groupInputs }, { day: session.day, startPeriod: session.startPeriod }, roomId, staffIds, roomStatusOf(room))
 
   // Live check
   const check = useQuery({
@@ -448,8 +453,7 @@ function EditPane({
   const canSave =
     !!check.data &&
     check.data.isAllowed &&
-    (session.isOnline || roomId !== null) &&
-    chosenRoomFree &&
+    roomReady(room, session.isOnline, chosenRoomFree) &&
     !check.isFetching &&
     !saving
 
@@ -538,10 +542,24 @@ function EditPane({
       {!session.isOnline && (
         <section className="sdm-section">
           <div className="sdm-section-label"><DoorOpen size={12} /> Room</div>
-          {!check.data ? (
+          <div className="sdm-staff-toggles">
+            <button
+              type="button"
+              className={`sdm-staff-toggle ${room.tba ? 'on' : ''}`}
+              aria-pressed={room.tba}
+              onClick={() => setRoom(room.tba ? { roomId: null, tba: false, review: false } : pickTba())}
+            >
+              <span className="sdm-staff-toggle-name">{ROOM_TBA_LABEL}</span>
+              <span className="sdm-staff-toggle-role">decide later</span>
+              {room.tba && <Check size={11} className="sdm-staff-toggle-check" />}
+            </button>
+          </div>
+          {room.tba ? (
+            <p className="sdm-muted">Room TBA: this session is saved without a room and reserves none. Pick a room here any time.</p>
+          ) : !check.data ? (
             <p className="sdm-muted">Checking available rooms…</p>
           ) : rooms.length === 0 ? (
-            <div className="sdm-issue conflict"><Ban size={13} /><span>No rooms free at this time.</span></div>
+            <div className="sdm-issue conflict"><Ban size={13} /><span>No rooms free at this time. You can leave the room TBA.</span></div>
           ) : (
             <>
               {groupRoomsByCategory(rooms).map(({ key, label, rooms: list }) => {
@@ -553,7 +571,7 @@ function EditPane({
                         <button
                           key={r.id}
                           className={`sdm-room-btn ${roomId === r.id ? 'selected' : ''}`}
-                          onClick={() => setRoomId(roomId === r.id ? null : r.id)}
+                          onClick={() => setRoom(pickRoom(room, r.id, true))}
                         >
                           {r.code}
                           <small>{getRoomBadgeLabel(r)}</small>
@@ -569,6 +587,15 @@ function EditPane({
                 </div>
               )}
             </>
+          )}
+          {roomId !== null && !room.tba && (
+            <label className="sdm-check-row">
+              <input type="checkbox" checked={room.review} onChange={(e) => setRoom(setReview(room, e.target.checked))} />
+              <span>Provisional room: keep the “{REVIEW_ROOM_LABEL}” marker until I confirm it</span>
+            </label>
+          )}
+          {room.review && roomId !== null && (
+            <div className="sdm-issue warning"><TriangleAlert size={13} /><span>{REVIEW_ROOM_LABEL}: this room is not confirmed yet. Untick the box above to confirm it.</span></div>
           )}
         </section>
       )}
@@ -623,7 +650,14 @@ function EditPane({
           </button>
         )}
 
-        <p className="sdm-muted" style={{ marginTop: 4 }}>Uncheck all to save as TBA.</p>
+        <div className="sdm-staff-toggles" style={{ marginTop: 4 }}>
+          <button type="button" className={`sdm-staff-toggle ${staffIds.length === 0 ? 'on' : ''}`} aria-pressed={staffIds.length === 0} onClick={() => setStaffIds([])}>
+            <span className="sdm-staff-toggle-name">Staff TBA</span>
+            <span className="sdm-staff-toggle-role">decide later</span>
+            {staffIds.length === 0 && <Check size={11} className="sdm-staff-toggle-check" />}
+          </button>
+        </div>
+        <p className="sdm-muted" style={{ marginTop: 4 }}>Staff TBA saves the session with no teaching staff.</p>
       </section>
 
       {/* Live conflict check */}
@@ -641,7 +675,7 @@ function EditPane({
             )}
           </div>
         )}
-        {!session.isOnline && roomId === null && check.data?.isAllowed && rooms.length > 0 && (
+        {!session.isOnline && !room.tba && roomId === null && check.data?.isAllowed && rooms.length > 0 && (
           <div className="sdm-issue warning">
             <DoorOpen size={13} /><span>Select a room to continue.</span>
           </div>

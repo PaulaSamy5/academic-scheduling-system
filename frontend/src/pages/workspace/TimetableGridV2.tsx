@@ -1,6 +1,7 @@
 import { useState, type DragEvent } from 'react'
 import { CircleAlert, DoorOpen, Globe, TriangleAlert, UserRound, Users } from 'lucide-react'
 import { DAYS, PERIODS, type Session, type SlotAvailability, type TeachingDay } from '../../api/types'
+import { REVIEW_ROOM_LABEL, isRoomTba, needsRoomReview, roomText } from '../../api/roomStatus'
 
 export const DRAG_UCARD = 'application/x-scheduling-ucard'
 export const DRAG_SESSION_CHIP = 'application/x-scheduling-chip'
@@ -449,7 +450,7 @@ function SessionChip({
       <div className="tt-chip-details">
         <span className="tt-chip-line tt-chip-sub" title={s.groups.length === 0 ? 'Whole level: no groups assigned. Open it and choose Assign groups once groups exist.' : groups}>
           <DoorOpen size={11} />
-          <span className="tt-chip-room">{s.isOnline ? 'Online' : (s.roomCode ?? '—')}</span>
+          <span className={`tt-chip-room ${isRoomTba(s) ? 'is-pending' : ''}`}>{roomText(s)}</span>
           <span className="tt-chip-sep">·</span>
           {s.groups.length === 0 ? (
             <span className="tt-chip-pending"><i className="status-dot" /> Whole level</span>
@@ -461,6 +462,12 @@ function SessionChip({
           <UserRound size={11} />
           <span>{s.isStaffPending ? 'Staff TBA' : s.staff.map((x) => x.fullName).join(', ')}</span>
         </span>
+        {needsRoomReview(s) && (
+          <span className="tt-chip-line tt-chip-review" title={`${REVIEW_ROOM_LABEL}: room ${s.roomCode ?? ''} is provisional and not confirmed yet`}>
+            <TriangleAlert size={11} />
+            <span>{REVIEW_ROOM_LABEL}</span>
+          </span>
+        )}
       </div>
     </button>
   )

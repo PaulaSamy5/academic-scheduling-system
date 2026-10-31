@@ -8,6 +8,8 @@ export type StaffRole = 'Doctor' | 'TeachingAssistant'
 export type EmploymentType = 'FullTime' | 'PartTime'
 export type Participation = 'Whole' | 'Part'
 export type IssueSeverity = 'Conflict' | 'Warning' | 'Info'
+/** Confirmed room, Tba (no room on purpose, R-ROOM-07) or NeedsReview (provisional room, R-ROOM-08). */
+export type RoomAssignment = 'Confirmed' | 'Tba' | 'NeedsReview'
 export type SlotStatus = 'Available' | 'Warning' | 'Conflict'
 
 export const DAYS: TeachingDay[] = ['Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday']
@@ -438,6 +440,7 @@ export interface Session {
   periodCount: number
   roomId: number | null
   roomCode: string | null
+  roomStatus: RoomAssignment
   splitLabel: string | null
   groups: SessionGroup[]
   staff: SessionStaff[]
@@ -467,6 +470,8 @@ export interface SessionDraft {
   splitLabel: string | null
   groups: SessionGroupInput[]
   offeringStaffIds: number[]
+  /** Defaults to Confirmed. Tba sends no room; NeedsReview keeps the room but flags it. */
+  roomStatus?: RoomAssignment
 }
 
 export interface StaffOption {

@@ -310,6 +310,15 @@ public static class ConflictEngine
             return;
         }
 
+        if (candidate.RoomStatus == RoomAssignment.Tba)
+        {
+            // R-ROOM-07: a session may be saved with its room still to be decided. No room record stands in for it.
+            issues.Add(candidate.RoomId.HasValue
+                ? Conflict(IssueCodes.RoomTbaWithRoom, "R-ROOM-07", "The room is marked TBA, so no room can be chosen. Clear the room or turn TBA off.")
+                : new SchedulingIssue(IssueSeverity.Info, IssueCodes.RoomPending, "R-ROOM-07", "Room not assigned yet (TBA).", []));
+            return;
+        }
+
         if (!candidate.RoomId.HasValue)
         {
             if (mode == EvaluationMode.SlotPreview)
@@ -342,6 +351,12 @@ public static class ConflictEngine
         {
             issues.Add(Conflict(IssueCodes.RoomOverlap, "R-CF-01",
                 $"Room {room.Code} is already used by {session.Title} ({session.Span}).", session.SessionId));
+        }
+
+        if (candidate.RoomStatus == RoomAssignment.NeedsReview)
+        {
+            issues.Add(new SchedulingIssue(IssueSeverity.Info, IssueCodes.RoomUnderReview, "R-ROOM-08",
+                $"Room {room.Code} is provisional and still needs to be reviewed.", []));
         }
     }
 
