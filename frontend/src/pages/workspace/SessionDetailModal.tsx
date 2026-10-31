@@ -37,10 +37,13 @@ import {
   X,
 } from 'lucide-react'
 import { ApiError } from '../../api/client'
-import { keys, offeringsApi, schedulingApi, useGroups, useStaff } from '../../api/hooks'
+import { keys, offeringsApi, schedulingApi, useGroups, usePrograms, useSections, useStaff } from '../../api/hooks'
+import AudiencePicker from '../../components/AudiencePicker'
+import type { AudienceContext } from '../../api/audienceSelection'
 import { useToast } from '../../components/toast'
 import { useTermSelection } from '../../state/TermContext'
 import type {
+  Group,
   SchedulingIssue,
   Session,
   StaffOption,
@@ -90,12 +93,17 @@ export default function SessionDetailModal({
   onClose,
   onMove,
   onDeleted,
+  lockedProgramId = null,
+  lockedLevel = null,
 }: {
   session: Session
   termId: number
   onClose: () => void
   onMove: () => void
   onDeleted: () => void
+  /** What the timetable around this dialog already decides, so the audience picker does not ask for it again. */
+  lockedProgramId?: number | null
+  lockedLevel?: number | null
 }) {
   const [mode, setMode] = useState<'view' | 'edit'>('view')
 
@@ -173,6 +181,8 @@ export default function SessionDetailModal({
               termId={termId}
               onCancel={() => setMode('view')}
               onSaved={onClose}
+              lockedProgramId={lockedProgramId}
+              lockedLevel={lockedLevel}
             />
           )}
         </div>
@@ -401,11 +411,15 @@ function EditPane({
   termId,
   onCancel,
   onSaved,
+  lockedProgramId,
+  lockedLevel,
 }: {
   session: Session
   termId: number
   onCancel: () => void
   onSaved: () => void
+  lockedProgramId: number | null
+  lockedLevel: number | null
 }) {
   const client = useQueryClient()
   const toast = useToast()
@@ -414,14 +428,24 @@ function EditPane({
   const { data: yearGroups = [] } = useGroups(year?.id)
   // Groups attending. Existing entries keep their Whole/Part setting; added ones attend whole. This edits the SAME session.
   const [groupInputs, setGroupInputs] = useState(composition.groups)
-  const [groupQuery, setGroupQuery] = useState('')
+  const { data: programs = [] } = usePrograms()
+  const { data: sections = [] } = useSections(year?.id)
   const toggleGroup = (id: number) =>
     setGroupInputs((prev) => (prev.some((g) => g.groupId === id)
       ? prev.filter((g) => g.groupId !== id)
       : [...prev, { groupId: id, participation: 'Whole' as const, partStudentCount: null }]))
-  const shownGroups = yearGroups
-    .filter((g) => !g.isArchived || groupInputs.some((x) => x.groupId === g.id))
-    .filter((g) => !groupQuery.trim() || g.displayName.toLowerCase().includes(groupQuery.trim().toLowerCase()))
+  const audienceData = useMemo(() => ({ programs, sections, groups: yearGroups }), [programs, sections, yearGroups])
+  const chosenGroups = groupInputs.map((x) => yearGroups.find((g) => g.id === x.groupId)).filter((g): g is Group => !!g)
+  // What is already decided: the groups chosen so far (if they share a program / level), otherwise the timetable around this dialog.
+  const audienceContext = useMemo<AudienceContext>(() => {
+    const programIds = new Set(chosenGroups.map((g) => g.programId)), levels = new Set(chosenGroups.map((g) => g.level))
+    const only = <T,>(s: Set<T | null>): T | null => (s.size === 1 && [...s][0] !== null ? ([...s][0] as T) : null)
+    // Groups already chosen decide it (and when they span several programs or levels, nothing is locked); with none yet, the timetable does.
+    return chosenGroups.length > 0
+      ? { lockedProgramId: only(programIds), lockedLevel: only(levels) }
+      : { lockedProgramId, lockedLevel }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [groupInputs, yearGroups, lockedProgramId, lockedLevel])
 
   // Room state — initialised from session
   const [room, setRoom] = useState(() => roomChoiceFrom(session))
@@ -506,35 +530,14 @@ function EditPane({
         {yearGroups.length === 0 ? (
           <p className="sdm-note">There are no groups in this academic year yet. Add them under Academic structure.</p>
         ) : (
-          <>
-            {yearGroups.length > 6 && (
-              <div className="sdm-search">
-                <Search size={14} aria-hidden="true" />
-                <input placeholder="Search groups…" value={groupQuery} onChange={(e) => setGroupQuery(e.target.value)} aria-label="Search groups" />
-                {groupQuery && (
-                  <button type="button" className="sdm-search-clear" aria-label="Clear search" onClick={() => setGroupQuery('')}>
-                    <X size={13} />
-                  </button>
-                )}
-              </div>
-            )}
-            <div className="sdm-picks" role="group" aria-label="Groups attending">
-              {shownGroups.map((g) => {
-                const on = groupInputs.some((x) => x.groupId === g.id)
-                const { lead, rest } = splitGroupName(g.displayName)
-                return (
-                  <button key={g.id} type="button" className={`sdm-pick ${on ? 'on' : ''}`} aria-pressed={on} title={g.displayName} onClick={() => toggleGroup(g.id)}>
-                    <span className="sdm-pick-check" aria-hidden="true">{on && <Check size={11} strokeWidth={3} />}</span>
-                    <span className="sdm-pick-name">
-                      <span className="sdm-pick-lead">{lead}</span>
-                      {rest && <span className="sdm-pick-rest">{rest}</span>}
-                    </span>
-                  </button>
-                )
-              })}
-              {shownGroups.length === 0 && <p className="sdm-note">No group matches &ldquo;{groupQuery.trim()}&rdquo;.</p>}
-            </div>
-          </>
+          <AudiencePicker
+            data={audienceData}
+            context={audienceContext}
+            selected={chosenGroups}
+            mode="multi"
+            onAdd={(g) => toggleGroup(g.id)}
+            onRemove={(g) => toggleGroup(g.id)}
+          />
         )}
       </section>
 

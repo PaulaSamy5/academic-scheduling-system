@@ -2,6 +2,7 @@ import { useState, type DragEvent } from 'react'
 import { CircleAlert, DoorOpen, Globe, TriangleAlert, UserRound, Users } from 'lucide-react'
 import { DAYS, PERIODS, type Session, type SlotAvailability, type TeachingDay } from '../../api/types'
 import { REVIEW_ROOM_LABEL, isRoomTba, needsRoomReview, roomText } from '../../api/roomStatus'
+import { groupShortName } from '../../api/cardModel'
 
 export const DRAG_UCARD = 'application/x-scheduling-ucard'
 export const DRAG_SESSION_CHIP = 'application/x-scheduling-chip'
@@ -399,6 +400,11 @@ function SessionChip({
   const hasConflict = s.issues.some((i) => i.severity === 'Conflict')
   const hasWarning = s.issues.some((i) => i.severity === 'Warning')
   const groups = s.groups.map((g) => (g.participation === 'Part' ? `${g.name}(p)` : g.name)).join(', ')
+  // On the chip itself: the first two groups by their short name ("A", not "Group A"), then "+N"; the full list is in the tooltip.
+  const short = (g: Session['groups'][number]) => (g.participation === 'Part' ? `${groupShortName(g.name)}(p)` : groupShortName(g.name))
+  // A one-period chip is narrow, so it names one group and counts the rest; wider chips name two.
+  const keep = span > 1 ? 2 : 1
+  const groupsShort = s.groups.length <= keep ? s.groups.map(short).join(', ') : `${s.groups.slice(0, keep).map(short).join(', ')} +${s.groups.length - keep}`
 
   return (
     <button
@@ -432,7 +438,7 @@ function SessionChip({
         <span className="tt-type-pill">{shortType[s.type]}</span>
         {span > 1 && <span className="tt-chip-span">×{span}p</span>}
         <span className="tt-chip-marks">
-          {s.groups.length > 1 && (
+          {s.groups.length > 1 && span > 1 && (
             <span className="tt-shared-tag" title={`Shared by ${s.groups.length} groups`}>
               <Users size={9} /> {s.groups.length}
             </span>
@@ -455,10 +461,10 @@ function SessionChip({
           {s.groups.length === 0 ? (
             <span className="tt-chip-pending"><i className="status-dot" /> Whole level</span>
           ) : (
-            <span className="tt-chip-groups">{groups}</span>
+            <span className="tt-chip-groups" title={groups}>{groupsShort}</span>
           )}
         </span>
-        <span className={`tt-chip-line tt-chip-staff ${s.isStaffPending ? 'is-pending' : ''}`}>
+        <span className={`tt-chip-line tt-chip-staff ${s.isStaffPending ? 'is-pending' : ''}`} title={s.isStaffPending ? 'Instructor TBA' : s.staff.map((x) => x.fullName).join(', ')}>
           <UserRound size={11} />
           <span>{s.isStaffPending ? 'Staff TBA' : s.staff.map((x) => x.fullName).join(', ')}</span>
         </span>

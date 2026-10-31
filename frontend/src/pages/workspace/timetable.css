@@ -314,103 +314,101 @@
 }
 .tt-sidebar-empty svg { color: var(--border-strong); }
 
-/* ── Unscheduled session card ─────────────────────────── */
+/* ── Unscheduled session card ─────────────────────────────
+   Header (code, name, type badge) · facts (duration, instructor, room) · audience (short lines + group chips). */
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .ucard {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  padding: 9px 11px 9px 12px;
-  border-radius: 10px;
+  gap: 10px;
+  padding: 12px 13px 12px 14px;
+  border-radius: 12px;
   border: 1px solid var(--border);
   border-left: 3px solid var(--type);
   background: var(--surface);
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
   cursor: grab;
   user-select: none;
+  min-width: 0;
   transition: box-shadow 0.15s, border-color 0.15s, transform 0.1s;
 }
 .ucard:hover {
-  border-color: color-mix(in srgb, var(--type) 55%, var(--border));
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
+  border-color: color-mix(in srgb, var(--type) 50%, var(--border));
+  box-shadow: 0 6px 18px rgba(16, 24, 40, 0.12);
   transform: translateY(-1px);
 }
 .ucard:active { cursor: grabbing; }
 .ucard:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ucard.dragging { opacity: 0.55; transform: scale(0.97); box-shadow: none; }
 
-.ucard-top { display: flex; align-items: center; gap: 9px; min-width: 0; }
-
-/* the type, recognisable before reading anything: a tinted tile with its icon */
+.ucard-head { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
 .ucard-icon {
-  flex-shrink: 0;
-  width: 28px;
-  height: 28px;
-  display: grid;
-  place-items: center;
-  border-radius: 8px;
-  color: var(--type);
-  background: color-mix(in srgb, var(--type) 14%, transparent);
+  flex-shrink: 0; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 9px;
+  color: var(--type); background: color-mix(in srgb, var(--type) 13%, transparent);
 }
-.ucard-title { display: flex; flex-direction: column; min-width: 0; flex: 1; line-height: 1.25; }
-.ucard-code { font-size: 14px; font-weight: 700; letter-spacing: -0.01em; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ucard-name { font-size: 11.5px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
+.ucard-title { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; line-height: 1.3; }
+/* the code is never cut: it keeps its width and the badges wrap beneath it when the card is very narrow */
+.ucard-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; min-width: 0; }
+.ucard-code { flex: 0 0 auto; font-size: 14.5px; font-weight: 700; letter-spacing: -0.01em; color: var(--text); white-space: nowrap; }
+.ucard-name {
+  font-size: 12px; color: var(--text-muted);
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere;
+}
+.ucard-badges { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px; min-width: 0; }
 .ucard-type-badge {
-  flex-shrink: 0;
-  align-self: flex-start;
-  height: 18px;
-  padding: 0 7px;
-  display: inline-flex;
-  align-items: center;
-  border-radius: 999px;
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--type);
-  background: color-mix(in srgb, var(--type) 14%, transparent);
-  border: 1px solid color-mix(in srgb, var(--type) 28%, transparent);
+  height: 20px; padding: 0 8px; display: inline-flex; align-items: center; border-radius: 999px;
+  font-size: 10px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase;
+  color: var(--type); background: color-mix(in srgb, var(--type) 13%, transparent); border: 1px solid color-mix(in srgb, var(--type) 26%, transparent);
 }
 
-.ucard-rows { display: flex; flex-direction: column; gap: 3px; padding-top: 7px; border-top: 1px solid var(--border); }
-.ucard-row { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 11.5px; color: var(--text-muted); }
-.ucard-row svg { flex-shrink: 0; color: var(--text-faint); }
-.ucard-row > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ucard-row.is-pending, .ucard-row.is-pending svg { color: var(--text-faint); }
+/* facts: one quiet row each, label icon on the left */
+.ucard-facts { display: flex; flex-direction: column; gap: 5px; margin: 0; padding: 9px 0 0; border-top: 1px solid var(--border); }
+.ucard-fact { display: flex; align-items: flex-start; gap: 8px; min-width: 0; font-size: 12px; color: var(--text); }
+.ucard-fact dt { display: grid; place-items: center; width: 16px; height: 18px; flex-shrink: 0; color: var(--text-faint); }
+.ucard-fact dd { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; min-width: 0; line-height: 18px; }
+.ucard-fact-text { min-width: 0; overflow-wrap: anywhere; }
+.ucard-fact.is-muted dd { color: var(--text-faint); }
+.ucard-fact.is-tba dd { color: var(--text-muted); }
+.ucard-tba {
+  display: inline-flex; align-items: center; height: 16px; padding: 0 6px; border-radius: 5px;
+  font-size: 9.5px; font-weight: 700; letter-spacing: 0.06em; color: var(--warn);
+  background: var(--warn-soft); border: 1px solid color-mix(in srgb, var(--warn) 30%, transparent);
+}
+.ucard-source { font-style: italic; color: var(--accent); font-size: 11px; }
 
-/* a quiet "not yet" marker (replaces the dashed border and the pill) */
+/* audience */
+.ucard-audience { display: flex; flex-direction: column; gap: 7px; padding-top: 9px; border-top: 1px solid var(--border); min-width: 0; }
+.ucard-aud-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.ucard-aud-lines li { font-size: 11.5px; font-weight: 600; color: var(--text-muted); overflow-wrap: anywhere; }
+.ucard-aud-lines li.ucard-aud-more { font-weight: 500; color: var(--text-faint); }
+.ucard-whole { font-size: 11.5px; color: var(--text-faint); }
+.ucard-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-width: 0; }
+.ucard-chips-icon { color: var(--text-faint); flex-shrink: 0; }
+.ucard-chip {
+  display: inline-flex; align-items: center; max-width: 100%; height: 22px; padding: 0 8px; border-radius: 7px;
+  font: inherit; font-size: 11.5px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  background: var(--surface-2); border: 1px solid var(--border);
+}
+.ucard-chip-more { cursor: pointer; color: var(--accent); background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 25%, transparent); }
+.ucard-chip-more:hover { background: color-mix(in srgb, var(--accent) 18%, var(--surface)); }
+.ucard-chip-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* a quiet "not yet" marker */
 .status-dot {
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  margin-right: 2px;
-  border-radius: 50%;
-  vertical-align: 1px;
-  background: var(--warn);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 18%, transparent);
+  display: inline-block; width: 6px; height: 6px; margin-right: 3px; border-radius: 50%; vertical-align: 1px;
+  background: var(--warn); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 18%, transparent);
 }
 
-.ucard-drag-hint { position: absolute; top: 8px; right: 8px; color: var(--border-strong); opacity: 0; transition: opacity 0.15s; }
+.ucard-drag-hint { position: absolute; top: 8px; right: 8px; color: var(--border-strong); opacity: 0; transition: opacity 0.15s; pointer-events: none; }
 .ucard:hover .ucard-drag-hint { opacity: 1; }
 .ucard:hover .ucard-type-badge { visibility: hidden; }
 
-/* Extra-slot badge: shown when all groups already have a session and this card adds another time slot */
+/* Extra-slot badge: all groups already have a session and this card adds another time slot */
 .ucard-extra-badge {
-  flex-shrink: 0;
-  align-self: flex-start;
-  height: 18px;
-  padding: 0 7px;
-  display: inline-flex;
-  align-items: center;
-  border-radius: 999px;
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--warn);
-  background: color-mix(in srgb, var(--warn) 12%, transparent);
-  border: 1px solid color-mix(in srgb, var(--warn) 30%, transparent);
-  cursor: default;
+  height: 18px; padding: 0 7px; display: inline-flex; align-items: center; border-radius: 999px;
+  font-size: 9px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; cursor: default;
+  color: var(--warn); background: color-mix(in srgb, var(--warn) 12%, transparent); border: 1px solid color-mix(in srgb, var(--warn) 30%, transparent);
 }
 
 /* ── Timetable main area ────────────────────────────────── */
@@ -677,8 +675,9 @@
 .tt-chip.has-warning { box-shadow: inset 0 0 0 1.5px var(--warn); }
 .tt-chip.has-conflict { box-shadow: inset 0 0 0 2px var(--bad); }
 
-.tt-chip-top { display: flex; align-items: center; gap: 5px; min-width: 0; font-weight: 700; }
-.tt-chip-code { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; letter-spacing: -0.01em; }
+/* the course code and the type pill always keep their width; the extra marks are what gives way in a narrow cell */
+.tt-chip-top { display: flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; font-weight: 700; }
+.tt-chip-code { flex: 0 0 auto; white-space: nowrap; font-size: 12px; letter-spacing: -0.01em; }
 .tt-type-pill {
   flex-shrink: 0;
   height: 15px;

@@ -1,6 +1,9 @@
-import { BookOpen, Clock, FlaskConical, GripVertical, Presentation, UserRound, Users } from 'lucide-react'
+import { useState } from 'react'
+import { BookOpen, Clock, DoorOpen, FlaskConical, GripVertical, Presentation, UserRound, Users } from 'lucide-react'
+import { audienceLines, groupChips, roomDisplay, staffDisplay } from '../../api/cardModel'
+import { durationLabel } from '../../api/types'
 import { DRAG_UCARD, hideNativeDragImage } from './TimetableGridV2'
-import type { SessionType } from '../../api/types'
+import type { Audience, SessionType } from '../../api/types'
 
 export interface UnscheduledItem {
   /** Unique key within this list (offeringId + type + index within repeats). */
@@ -12,6 +15,8 @@ export interface UnscheduledItem {
   periodCount: number
   /** The groups this session is for. */
   groups: { id: number; displayName: string }[]
+  /** Who the course is for (program, level, department), shown as short lines above the group chips. */
+  audience?: Pick<Audience, 'programName' | 'level' | 'sectionName' | 'specializationName'>[]
   /** Staff for this session (doctor for lecture, TA for lab/tutorial). */
   staffNames: string[]
   /** The OfferingStaff ids behind staffNames, used when the card is scheduled. */
@@ -30,9 +35,11 @@ export interface UnscheduledItem {
 const TYPE_ICON = { Lecture: Presentation, Tutorial: BookOpen, Lab: FlaskConical } as const
 
 /**
- * A card waiting to be dragged onto the timetable. The course code and a coloured type tile/pill come first so the
- * kind of session is recognisable at a glance; duration, staff and groups follow in aligned icon rows. Behaviour (drag
- * data, click to compose, keyboard) is unchanged.
+ * A session waiting to be dragged onto the timetable.
+ *  1. Header: course code and name, with the session type as a clear badge.
+ *  2. Facts: duration, instructor (a distinct TBA state), room (chosen when it is placed).
+ *  3. Audience: short program / level / department lines, then the groups as compact chips ("+N more" expands).
+ * Behaviour (drag data, click to compose, keyboard) is unchanged.
  */
 export function UnscheduledCard({
   item,
@@ -52,7 +59,11 @@ export function UnscheduledCard({
 }) {
   const typeVar = `var(--${item.type.toLowerCase()})`
   const TypeIcon = TYPE_ICON[item.type]
-  const groupNames = item.groups.map((g) => g.displayName)
+  const [expanded, setExpanded] = useState(false)
+  const chips = groupChips(item.groups, { limit: 3, expanded })
+  const audience = audienceLines(item.audience ?? [])
+  const staff = staffDisplay(item.staffNames, item.staffSource)
+  const room = roomDisplay({ placed: false, isOnline: item.isOnline })
 
   return (
     <div
@@ -72,50 +83,72 @@ export function UnscheduledCard({
       tabIndex={0}
       onKeyDown={(e) => e.key === 'Enter' && onClick(item)}
     >
-      <span className="ucard-drag-hint">
-        <GripVertical size={14} />
-      </span>
+      <span className="ucard-drag-hint" aria-hidden="true"><GripVertical size={14} /></span>
 
-      <div className="ucard-top">
-        <span className="ucard-icon" aria-hidden><TypeIcon size={15} /></span>
+      <header className="ucard-head">
+        <span className="ucard-icon" aria-hidden="true"><TypeIcon size={16} /></span>
         <div className="ucard-title">
-          <span className="ucard-code">{item.courseCode}</span>
+          <div className="ucard-line">
+            <span className="ucard-code" title={item.courseCode}>{item.courseCode}</span>
+            <span className="ucard-badges">
+              <span className="ucard-type-badge">{item.type}</span>
+              {item.isExtraSlot && (
+                <span className="ucard-extra-badge" title="All groups already have a lecture — add another time slot for a different cohort">+ slot</span>
+              )}
+            </span>
+          </div>
           <span className="ucard-name" title={item.courseName}>{item.courseName}</span>
         </div>
-        <span className="ucard-type-badge">{item.type}</span>
-        {item.isExtraSlot && (
-          <span className="ucard-extra-badge" title="All groups already have a lecture — add another time slot for a different cohort">
-            +slot
-          </span>
-        )}
-      </div>
+      </header>
 
-      {/* Details: duration · staff · groups */}
-      <div className="ucard-rows">
-        <span className="ucard-row">
-          <Clock size={12} />
-          <span>{item.periodCount * 50} min · {item.periodCount} period{item.periodCount !== 1 ? 's' : ''}</span>
-        </span>
-        <span className={`ucard-row ${item.staffNames.length === 0 ? 'is-pending' : ''}`}>
-          <UserRound size={12} />
-          <span>
-            {item.staffNames.length > 0 ? item.staffNames.join(', ') : 'Staff to be assigned'}
-            {item.staffSource === 'session' && <em className="ucard-source"> · this session</em>}
-          </span>
-        </span>
-        {!hideGroups && (
-        <span className={`ucard-row ucard-groups ${item.groups.length === 0 ? 'is-pending' : ''}`} title={groupNames.join(', ')}>
-          <Users size={12} />
-          {item.groups.length === 0 ? (
-            <span><i className="status-dot" /> Whole level · groups later</span>
-          ) : item.groups.length === 1 ? (
-            <span>{groupNames[0]}</span>
-          ) : (
-            <span>{item.groups.length} groups: {groupNames.join(', ')}</span>
+      <dl className="ucard-facts">
+        <div className="ucard-fact">
+          <dt><Clock size={12} aria-hidden="true" /><span className="sr-only">Duration</span></dt>
+          <dd>{durationLabel(item.periodCount)}</dd>
+        </div>
+        <div className={`ucard-fact ${staff.tba ? 'is-tba' : ''}`}>
+          <dt><UserRound size={12} aria-hidden="true" /><span className="sr-only">Instructor</span></dt>
+          <dd>
+            {staff.tba ? <span className="ucard-tba">TBA</span> : null}
+            <span className="ucard-fact-text">{staff.tba ? 'Instructor to be assigned' : staff.text}</span>
+            {staff.note && <em className="ucard-source">{staff.note}</em>}
+          </dd>
+        </div>
+        <div className="ucard-fact is-muted">
+          <dt><DoorOpen size={12} aria-hidden="true" /><span className="sr-only">Room</span></dt>
+          <dd><span className="ucard-fact-text">{room.text}</span></dd>
+        </div>
+      </dl>
+
+      {!hideGroups && (
+        <section className="ucard-audience" aria-label="Audience">
+          {audience.lines.length > 0 && (
+            <ul className="ucard-aud-lines">
+              {audience.lines.map((l) => <li key={l} title={l}>{l}</li>)}
+              {audience.hidden > 0 && <li className="ucard-aud-more">+{audience.hidden} more audience{audience.hidden === 1 ? '' : 's'}</li>}
+            </ul>
           )}
-        </span>
-        )}
-      </div>
+          {item.groups.length === 0 ? (
+            <span className="ucard-whole"><i className="status-dot" /> Whole level · groups can be added later</span>
+          ) : (
+            <div className="ucard-chips">
+              <Users size={12} className="ucard-chips-icon" aria-hidden="true" />
+              {chips.shown.map((c) => <span key={c.id} className="ucard-chip" title={c.title}>{c.label}</span>)}
+              {(chips.hidden > 0 || expanded) && chips.total > 3 && (
+                <button
+                  type="button"
+                  className="ucard-chip ucard-chip-more"
+                  aria-expanded={expanded}
+                  onClick={(e) => { e.stopPropagation(); setExpanded((v) => !v) }}
+                  onKeyDown={(e) => e.stopPropagation()}
+                >
+                  {expanded ? 'Show less' : `+${chips.hidden} more`}
+                </button>
+              )}
+            </div>
+          )}
+        </section>
+      )}
     </div>
   )
 }

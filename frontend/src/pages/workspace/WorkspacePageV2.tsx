@@ -39,6 +39,7 @@ import { Link } from 'react-router-dom'
 import { ApiError } from '../../api/client'
 import { keys, schedulingApi, useCourses, useGroups, useOfferings, usePrograms, useSections, useTimetable } from '../../api/hooks'
 import { LEVELS, periodsFor, typesOffered } from '../../api/types'
+import { AudiencePopover } from '../../components/AudiencePicker'
 import { getRoomBadgeLabel, groupRoomsByCategory } from '../../api/roomCategories'
 import { REVIEW_ROOM_LABEL, ROOM_TBA_LABEL, isRoomTba, needsRoomReview, pickRoom, pickTba, roomChoiceFrom, roomIdOf, roomReady, roomStatusOf, setReview } from '../../api/roomStatus'
 import type {
@@ -119,6 +120,7 @@ function cardFor(o: Offering, type: SessionType, groups: Group[], _maxPeriodsPer
     // hold is shown as such and refused when placed, not silently shortened.
     periodCount: periodsFor(type, o.lecturePeriods),
     groups: groups.map((g) => ({ id: g.id, displayName: g.displayName })),
+    audience: o.audiences,
     staffNames: o.staff.filter((s) => staffIds.includes(s.id)).map((s) => s.fullName),
     staffIds,
     staffSource: staffIds.length > 0 ? 'offering' : 'none',
@@ -652,23 +654,15 @@ export default function WorkspacePageV2() {
               </div>
             )}
 
-            {/* Group selector — group view only */}
+            {/* Group selector — group view only. The level is already chosen above, so only the questions that remain are asked:
+                program (when several share the level), department, optional specialization, then the group. */}
             {view === 'group' && levelGroups.length > 1 && (
-              <div className="tt-field">
-                <label htmlFor="tt-group-select"><Users size={13} /> Group</label>
-                <select
-                  id="tt-group-select"
-                  className="tt-select"
-                  value={selectedGroupId ?? ''}
-                  onChange={(e) => update({ group: Number(e.target.value) })}
-                >
-                  {levelGroups.map((g) => (
-                    <option key={g.id} value={g.id}>
-                      {g.displayName}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <AudiencePopover
+                data={{ programs, sections, groups: allGroups }}
+                context={{ lockedLevel: selectedLevel }}
+                current={selectedGroup}
+                onPick={(g) => update({ group: g.id })}
+              />
             )}
             {view === 'group' && levelGroups.length === 1 && selectedGroup && (
               <span className="badge badge-accent">{selectedGroup.displayName}</span>
@@ -945,6 +939,8 @@ export default function WorkspacePageV2() {
           termId={term.id}
           onClose={handleDetailClose}
           onDeleted={handleDetailClose}
+          lockedLevel={selectedLevel}
+          lockedProgramId={activeProgram}
           onMove={() => {
             setMovingSession(detailSession)
             setComposition(compositionFromSession(detailSession))
