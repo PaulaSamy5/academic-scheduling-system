@@ -16,13 +16,15 @@ const STEP_TITLE = { program: 'Choose a program', level: 'Choose a level', depar
  * it; a question the surrounding screen already answers is not asked (it shows as a locked step); a group that is already
  * chosen is shown but cannot be chosen twice. "single" picks one group and reports it; "multi" keeps adding.
  */
-export default function AudiencePicker({ data, context = {}, selected, mode, onAdd, onRemove, autoFocus = false }: {
+export default function AudiencePicker({ data, context = {}, selected, mode, onAdd, onAddAll, onRemove, autoFocus = false }: {
   data: AudienceData
   context?: AudienceContext
   /** Groups already chosen. They stay listed (disabled) in the group list and appear as removable chips in "multi" mode. */
   selected: Group[]
   mode: 'single' | 'multi'
   onAdd: (group: Group) => void
+  /** "multi" only: adds every group the current choice shows that is not chosen yet (e.g. a whole Department or Specialization) in one go. */
+  onAddAll?: (groups: Group[]) => void
   onRemove?: (group: Group) => void
   autoFocus?: boolean
 }) {
@@ -108,6 +110,14 @@ export default function AudiencePicker({ data, context = {}, selected, mode, onA
           {groups.length > 10 && (
             <div className="ap-search"><Search size={13} aria-hidden="true" /><input placeholder="Search groups…" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search groups" /></div>
           )}
+          {mode === 'multi' && onAddAll && (() => {
+            const free = shown.filter((g) => isSelectable(g.id, selectedIds))
+            return free.length > 0 ? (
+              <button type="button" className="ap-addall" onClick={() => onAddAll(free)}>
+                <Users size={12} aria-hidden="true" /> Add {query.trim() ? 'these' : 'all'} {free.length} group{free.length === 1 ? '' : 's'}
+              </button>
+            ) : null
+          })()}
           {groups.length === 0 && <p className="ap-empty">No groups here yet. Add them under Academic structure.</p>}
           <div className="ap-groups" role="group" aria-label="Groups">
             {shown.map((g, i) => {

@@ -13,19 +13,24 @@ export interface Composition {
   groups: SessionGroupInput[]
   splitLabel: string
   offeringStaffIds: number[]
+  /** Lecture Splitting: the lecture (batch) a NEW session is created for. Left out on edits, so a saved session keeps its link. */
+  lectureBatchId?: number | null
   /** The existing session's time/room (edit mode), so "keep current time" is possible. */
   current?: { day: TeachingDay; startPeriod: number; roomId: number | null; roomStatus: RoomAssignment }
 }
 
 /**
- * The Offering is the normal source of a session's staff. A Lecture starts with the Primary Doctor (R-STF-13), or the
- * only doctor if there is just one; a Tutorial or Lab starts with the offering's only TA. With several to choose from
- * there is no default and the scheduler picks (it is never guessed).
+ * The Offering is the normal source of a session's staff. When the session's groups are known and someone on the offering is
+ * responsible for them (R-STF-19: a TA's group, a Doctor's groups) those people ARE the staff: no guessing and no picking. Otherwise a
+ * Lecture starts with the Primary Doctor (R-STF-13), or the only doctor if there is just one; a Tutorial or Lab starts with the
+ * offering's only TA. With several to choose from there is no default and the scheduler picks (it is never guessed).
  */
-export function defaultStaffFor(offering: Offering, type: SessionType): number[] {
+export function defaultStaffFor(offering: Offering, type: SessionType, groupIds: readonly number[] = []): number[] {
   // R-STF-18: a TA entered for Labs is not the default for a Tutorial, and the other way round. (An offering that did not send
   // components, or an entry with none, counts as teaching everything its role can, which is how it always behaved.)
   const eligible = offering.staff.filter((s) => s.isActive && canTeach(s.role, type) && (!s.components?.length || s.components.includes(type)))
+  const linked = groupIds.length ? eligible.filter((s) => s.groupIds?.some((id) => groupIds.includes(id))) : []
+  if (linked.length) return linked.map((s) => s.id)
   if (type === 'Lecture') {
     const primary = eligible.find((s) => s.isPrimaryDoctor)
     if (primary) return [primary.id]
@@ -66,7 +71,7 @@ export function withType(c: Composition, offering: Offering, type: SessionType):
     return s && canTeach(s.role, type)
   })
   // R-SES-12: the length follows the type (lab 2, tutorial 1, lecture as set on the course).
-  return { ...c, type, periodCount: periodsFor(type, offering.lecturePeriods), offeringStaffIds: kept.length ? kept : defaultStaffFor(offering, type) }
+  return { ...c, type, periodCount: periodsFor(type, offering.lecturePeriods), offeringStaffIds: kept.length ? kept : defaultStaffFor(offering, type, c.groups.map((g) => g.groupId)) }
 }
 
 export function toDraft(
@@ -84,6 +89,7 @@ export function toDraft(
     startPeriod: slot?.startPeriod ?? null,
     periodCount: c.periodCount,
     ...draftRoomFields(c.isOnline, roomId, roomStatus),
+    lectureBatchId: c.lectureBatchId ?? null,
     splitLabel: c.groups.some((g) => g.participation === 'Part') ? c.splitLabel.trim() || null : null,
     groups: c.groups.map((g) => ({
       groupId: g.groupId,

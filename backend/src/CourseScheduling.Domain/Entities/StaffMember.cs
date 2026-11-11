@@ -9,4 +9,10 @@ public class StaffMember
     public StaffRole CurrentRole { get; set; }
     public EmploymentType EmploymentType { get; set; } = EmploymentType.FullTime;
     public bool IsActive { get; set; } = true;
+
+    /// <summary>Whether the days below are unknown, provisional or confirmed (R-STF-17). NotSet always goes with no days.</summary>
+    public AvailabilityStatus AvailabilityStatus { get; set; } = AvailabilityStatus.NotSet;
+
+    /// <summary>The teaching days the person is available on, one row per day (R-STF-17).</summary>
+    public List<StaffAvailableDay> AvailableDays { get; set; } = [];
 }

@@ -1,8 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { BookOpen, Clock, DoorOpen, FlaskConical, GripVertical, Presentation, UserRound, Users } from 'lucide-react'
 import { audienceLines, groupChips, roomDisplay, staffDisplay } from '../../api/cardModel'
 import { durationLabel } from '../../api/types'
-import { DRAG_UCARD, hideNativeDragImage } from './TimetableGridV2'
+import { createDragSession } from '../../api/dragSession'
+import { DRAG_UCARD } from './TimetableGridV2'
+import { setDragGhost } from './dragGhost'
 import type { Audience, SessionType } from '../../api/types'
 
 export interface UnscheduledItem {
@@ -30,6 +32,8 @@ export interface UnscheduledItem {
    * groups before placing.
    */
   isExtraSlot?: boolean
+  /** Lecture Splitting: set when this card is one lecture of a split plan ("Lecture 2 of 3"). */
+  batch?: { batchId: number; position: number; total: number; label: string; plannedGroupIds: number[]; planStatus: 'NotCreated' | 'Complete' | 'NeedsAttention' }
 }
 
 const TYPE_ICON = { Lecture: Presentation, Tutorial: BookOpen, Lab: FlaskConical } as const
@@ -65,18 +69,27 @@ export function UnscheduledCard({
   const staff = staffDisplay(item.staffNames, item.staffSource)
   const room = roomDisplay({ placed: false, isOnline: item.isOnline })
 
+  // One drag at a time. `dragend` closes it (after a drop, a release outside the grid, or Escape); so does this card being
+  // removed from the list mid-drag, because a removed element is never sent `dragend`. Either way the page is told once.
+  const drag = useRef(createDragSession()).current
+  const endDrag = useRef(onDragEnd)
+  endDrag.current = onDragEnd
+  useEffect(() => () => { if (drag.end()) endDrag.current() }, [drag])
+
   return (
     <div
       className={`ucard type-${item.type} ${isDragging ? 'dragging' : ''}`}
       style={{ ['--type' as string]: typeVar }}
       draggable
       onDragStart={(e) => {
+        drag.begin()
         e.dataTransfer.setData(DRAG_UCARD, item.key)
         e.dataTransfer.effectAllowed = 'copy'
-        hideNativeDragImage(e)
-        setTimeout(() => onDragStart(item), 0)
+        setDragGhost(e, { code: item.courseCode, type: item.type, detail: durationLabel(item.periodCount) })
+        // Deferred so the browser does not cancel the drag when state changes; skipped if the drag already ended.
+        setTimeout(() => drag.ifLive(() => onDragStart(item)), 0)
       }}
-      onDragEnd={() => onDragEnd()}
+      onDragEnd={() => { if (drag.end()) onDragEnd() }}
       onClick={() => onClick(item)}
       title={`Click for details, or drag onto a period to schedule this ${item.type}`}
       role="button"
@@ -92,7 +105,15 @@ export function UnscheduledCard({
             <span className="ucard-code" title={item.courseCode}>{item.courseCode}</span>
             <span className="ucard-badges">
               <span className="ucard-type-badge">{item.type}</span>
-              {item.isExtraSlot && (
+              {item.batch && (
+                <span className="ucard-batch-badge" title={`${item.batch.label}: lecture ${item.batch.position} of ${item.batch.total} in this course's lecture split`}>
+                  {item.batch.label}
+                </span>
+              )}
+              {item.isExtraSlot && item.batch && (
+                <span className="ucard-extra-badge" title="This lecture is already scheduled. This card adds another weekly session for the same lecture.">+ weekly slot</span>
+              )}
+              {item.isExtraSlot && !item.batch && (
                 <span className="ucard-extra-badge" title="All groups already have a lecture — add another time slot for a different cohort">+ slot</span>
               )}
             </span>
@@ -127,6 +148,9 @@ export function UnscheduledCard({
               {audience.lines.map((l) => <li key={l} title={l}>{l}</li>)}
               {audience.hidden > 0 && <li className="ucard-aud-more">+{audience.hidden} more audience{audience.hidden === 1 ? '' : 's'}</li>}
             </ul>
+          )}
+          {item.batch?.planStatus === 'NeedsAttention' && (
+            <span className="ucard-attention" title="The lecture split of this course needs attention. Open Lecture Splitting to review it."><i className="status-dot" /> Split needs attention</span>
           )}
           {item.groups.length === 0 ? (
             <span className="ucard-whole"><i className="status-dot" /> Whole level · groups can be added later</span>

@@ -6,6 +6,9 @@ import type {
   Course,
   CourseYearStaff,
   Group,
+  LectureSplitPlan,
+  LectureSplitPreview,
+  LectureSplitSummary,
   Offering,
   PlacementCheck,
   Program,
@@ -20,6 +23,8 @@ import type {
   ImportPreview,
   ImportResolution,
   ReusePreview,
+  SaveLectureSplitRequest,
+  BatchInput,
   SlotAvailability,
   Staff,
   Timetable,
@@ -35,6 +40,8 @@ export const keys = {
   groups: (yearId: number) => ['groups', yearId] as const,
   offerings: (termId: number) => ['offerings', termId] as const,
   timetable: (termId: number) => ['timetable', termId] as const,
+  lectureSplits: (termId: number) => ['lecture-splits', termId] as const,
+  lectureSplit: (termId: number, offeringId: number, programId: number, level: number) => ['lecture-split', termId, offeringId, programId, level] as const,
   yearStaff: (yearId: number) => ['year-staff', yearId] as const,
 }
 
@@ -92,6 +99,33 @@ export const useTimetable = (termId: number | undefined) =>
     queryFn: () => api.get<Timetable>(`/api/terms/${termId}/timetable`),
     enabled: !!termId,
   })
+
+/** Every saved lecture split plan of the term (Lecture Splitting): the To Schedule cards and Needs Attention notices come from it. */
+export const useLectureSplits = (termId: number | undefined) =>
+  useQuery({
+    queryKey: keys.lectureSplits(termId ?? 0),
+    queryFn: () => api.get<LectureSplitSummary[]>(`/api/terms/${termId}/lecture-splits`),
+    enabled: !!termId,
+  })
+
+const splitUrl = (termId: number, offeringId: number) => `/api/terms/${termId}/offerings/${offeringId}/lecture-split`
+const splitQuery = (programId: number, level: number) => `?programId=${programId}&level=${level}`
+
+/** Lecture Splitting API: read, preview (saves nothing), save, remove, and the explicit session link. See docs/LECTURE-SPLITTING.md. */
+export const lectureSplitApi = {
+  get: (termId: number, offeringId: number, programId: number, level: number) =>
+    api.get<LectureSplitPlan>(splitUrl(termId, offeringId) + splitQuery(programId, level)),
+  preview: (termId: number, offeringId: number, programId: number, level: number, batches: BatchInput[]) =>
+    api.post<LectureSplitPreview>(splitUrl(termId, offeringId) + '/preview' + splitQuery(programId, level), { batches }),
+  save: (termId: number, offeringId: number, programId: number, level: number, request: SaveLectureSplitRequest) =>
+    api.put<LectureSplitPlan>(splitUrl(termId, offeringId) + splitQuery(programId, level), request),
+  removePreview: (termId: number, offeringId: number, programId: number, level: number) =>
+    api.post<LectureSplitPreview>(splitUrl(termId, offeringId) + '/remove-preview' + splitQuery(programId, level)),
+  remove: (termId: number, offeringId: number, programId: number, level: number, request: Pick<SaveLectureSplitRequest, 'expectedVersion' | 'acknowledgedImpactHash' | 'resolutions'>) =>
+    api.post<void>(splitUrl(termId, offeringId) + '/remove' + splitQuery(programId, level), request),
+  setSessionBatch: (sessionId: number, lectureBatchId: number | null) =>
+    api.put<void>(`/api/sessions/${sessionId}/lecture-batch`, { lectureBatchId }),
+}
 
 /** A mutation that refreshes the given queries when it succeeds.
  *  `onAfterInvalidate` is called after all invalidations resolve — use it to

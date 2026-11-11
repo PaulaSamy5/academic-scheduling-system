@@ -29,7 +29,9 @@ import {
 } from 'lucide-react'
 import { api, errorMessage } from '../api/client'
 import { keys, useApiMutation, useStaff } from '../api/hooks'
-import { employmentTypeLabel, type EmploymentType, type Staff, type StaffImportAction, type StaffImportCommitResult, type StaffImportCommitRow, type StaffImportPreviewResult, type StaffImportRow, type StaffRole } from '../api/types'
+import AvailabilityBadge from '../components/AvailabilityBadge'
+import { DAY_SHORT, availabilityToSave, availabilityView, toggleDay } from '../api/availability'
+import { DAYS, employmentTypeLabel, type AvailabilityStatus, type EmploymentType, type Staff, type TeachingDay, type StaffImportAction, type StaffImportCommitResult, type StaffImportCommitRow, type StaffImportPreviewResult, type StaffImportRow, type StaffRole } from '../api/types'
 import { EmptyState, ErrorNotice, Modal, Segmented, SkeletonRows, Spinner } from '../components/ui'
 import { useToast } from '../components/toast'
 import { canSubmitEmail, findLocalDuplicateEmail, isSameAsCurrentEmail, validateEmailFormat, type EmailValidationStatus } from './staffEmailValidation'
@@ -97,6 +99,7 @@ export default function StaffPage() {
     partTime: staff.filter((s) => s.employmentType === 'PartTime').length,
     active: staff.filter((s) => s.isActive).length,
     inactive: staff.filter((s) => !s.isActive).length,
+    daysNotSet: staff.filter((s) => s.isActive && availabilityView(s).needsSetup).length,
   }), [staff])
 
   const toggleActive = useApiMutation(
@@ -131,6 +134,14 @@ export default function StaffPage() {
           <div className="stat-divider" />
           <div className="stat-chip"><span className="stat-value ok">{stats.active}</span><span className="stat-label">Active</span></div>
           <div className="stat-chip"><span className="stat-value faint">{stats.inactive}</span><span className="stat-label">Inactive</span></div>
+          {stats.daysNotSet > 0 && (
+            <>
+              <div className="stat-divider" />
+              <div className="stat-chip" title="Active part-time (adjunct) staff with no available days set yet">
+                <span className="stat-value" style={{ color: 'var(--bad)' }}>{stats.daysNotSet}</span><span className="stat-label">Days not set</span>
+              </div>
+            </>
+          )}
         </div>
       )}
 
@@ -164,7 +175,7 @@ export default function StaffPage() {
       ) : (
         <div className="card table-scroll">
           <table className="table staff-table">
-            <thead><tr><th>Staff</th><th>Role</th><th>Employment</th><th>Status</th><th>Sessions</th><th /></tr></thead>
+            <thead><tr><th>Staff</th><th>Role</th><th>Employment</th><th>Available days</th><th>Status</th><th>Sessions</th><th /></tr></thead>
             <tbody>
               {filtered.map((s) => (
                 <tr key={s.id} className={s.isActive ? '' : 'inactive'}>
@@ -179,6 +190,7 @@ export default function StaffPage() {
                   </td>
                   <td><span className={`badge ${s.role === 'Doctor' ? 'badge-accent' : 'badge-info'}`}>{s.role === 'Doctor' ? 'Doctor' : 'Teaching Assistant'}</span></td>
                   <td><span className={`badge ${s.employmentType === 'PartTime' ? 'badge-online' : ''}`}>{employmentTypeLabel(s.employmentType)}</span></td>
+                  <td><AvailabilityBadge staff={s} /></td>
                   <td>
                     {s.isActive ? <span className="badge badge-ok">Active</span> : (
                       <span className="row" style={{ gap: 6 }}>
@@ -276,6 +288,10 @@ function StaffDialog({ member, existingStaff, onClose }: { member: Staff | null;
   const [role, setRole] = useState<StaffRole>(member?.role ?? 'Doctor')
   const [employmentType, setEmploymentType] = useState<EmploymentType>(member?.employmentType ?? 'FullTime')
   const [isActive, setIsActive] = useState(member?.isActive ?? true)
+  // R-STF-17: days chosen here; no days = Not set. New days start as Provisional until someone confirms them.
+  const [availDays, setAvailDays] = useState<TeachingDay[]>(member?.availableDays ?? [])
+  const [availStatus, setAvailStatus] = useState<AvailabilityStatus>(member?.availabilityStatus ?? 'NotSet')
+  const availability = availabilityToSave(availStatus, availDays)
 
   const [emailStatus, setEmailStatus] = useState<EmailValidationStatus>(() => (member?.email ? 'available' : 'empty'))
   const [emailMessage, setEmailMessage] = useState<string | null>(null)
@@ -383,7 +399,7 @@ function StaffDialog({ member, existingStaff, onClose }: { member: Staff | null;
 
   const save = useApiMutation(
     () => {
-      const body = { fullName: fullName.trim(), email: email.trim() || null, role, employmentType, isActive }
+      const body = { fullName: fullName.trim(), email: email.trim() || null, role, employmentType, isActive, ...availability }
       return member ? api.put(`/api/staff/${member.id}`, body) : api.post('/api/staff', body)
     },
     [keys.staff],
@@ -679,6 +695,43 @@ function StaffDialog({ member, existingStaff, onClose }: { member: Staff | null;
             <span className="stf-card-desc">Adjunct or seconded staff (منتدب)</span>
             <span className="stf-card-badge">Adjunct / منتدب</span>
           </button>
+        </div>
+      </div>
+
+      {/* Available teaching days (R-STF-17) */}
+      <div className="stf-form-section">
+        <div className="stf-label" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <span>Available teaching days</span>
+          <AvailabilityBadge staff={{ ...availability, employmentType }} />
+        </div>
+        <div className="avail-editor">
+          <div className="avail-days-row" role="group" aria-label="Available teaching days">
+            {DAYS.map((d) => (
+              <button key={d} type="button" className="avail-day" aria-pressed={availDays.includes(d)} onClick={() => setAvailDays(toggleDay(availDays, d))}>
+                <strong>{DAY_SHORT[d]}</strong>
+                <small>{d}</small>
+              </button>
+            ))}
+          </div>
+          <div className="avail-status-row">
+            <div className="avail-seg" role="radiogroup" aria-label="How certain these days are">
+              {(['Provisional', 'Confirmed'] as const).map((st) => (
+                <button key={st} type="button" role="radio" aria-checked={availability.availabilityStatus === st} disabled={availDays.length === 0} onClick={() => setAvailStatus(st)}>
+                  {st}
+                </button>
+              ))}
+            </div>
+            {availDays.length > 0 && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setAvailDays([])}>Clear days</button>}
+          </div>
+          <p className="avail-help">
+            {availability.availabilityStatus === 'Provisional'
+              ? <><strong>Provisional:</strong> days seen in the published timetable, not confirmed with the person. Sessions on other days are still allowed, with a warning.</>
+              : availability.availabilityStatus === 'Confirmed'
+              ? <><strong>Confirmed:</strong> agreed with the person. New sessions on other days are not allowed; existing sessions are kept and flagged.</>
+              : employmentType === 'PartTime'
+              ? <><strong>Not set.</strong> Part-time (adjunct) staff should have their days set. Until then their sessions are allowed but flagged.</>
+              : <><strong>Not set.</strong> Full-time staff without days are not restricted. Select days only if this person has a known restriction.</>}
+          </p>
         </div>
       </div>
 

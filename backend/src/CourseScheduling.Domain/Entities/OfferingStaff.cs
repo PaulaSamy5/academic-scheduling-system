@@ -19,4 +19,7 @@ public class OfferingStaff
     /// whose name a Tutorial or Lab card starts with; it does not stop a TA of the offering being chosen for another session.
     /// </summary>
     public TeachingComponents Components { get; set; }
+
+    /// <summary>The Groups this person is responsible for (R-STF-19). A TA has at most one; a Doctor any number.</summary>
+    public List<OfferingStaffGroup> Groups { get; set; } = [];
 }

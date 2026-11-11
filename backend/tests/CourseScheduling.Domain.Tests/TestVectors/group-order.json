@@ -1,0 +1,87 @@
+{
+  "_note": "Shared by the C# domain tests (GroupOrderingVectorTests) and the frontend tests (tests/groupOrder.test.ts). One definition of the group order, two implementations, the same expectations.",
+  "compare": [
+    ["Group 2", "Group 10", -1],
+    ["Group 10", "Group 2", 1],
+    ["Group 02", "Group 2", 0],
+    ["Group 007", "Group 7", 0],
+    ["a", "A", 0],
+    ["A", "B", -1],
+    ["B", "A", 1],
+    ["  A ", "A", 0],
+    ["", "A", -1],
+    [null, "A", -1],
+    [null, null, 0],
+    ["Group 2", "Group 2b", -1],
+    ["Group 2b", "Group 2", 1],
+    ["L1 G9", "L1 G10", -1],
+    ["G1", "G01", 0],
+    ["Group 9", "Group 10", -1],
+    ["Group 99", "Group 100", -1],
+    ["Group A1", "Group A10", -1],
+    ["Group A2", "Group A10", -1],
+    ["Group 1", "Group A", -1],
+    ["Marketing", "Accounting", 1],
+    ["marketing", "ACCOUNTING", 1]
+  ],
+  "order": [
+    {
+      "name": "numbered groups created out of order",
+      "groups": [
+        { "id": 5, "name": "Group 10", "sectionName": null },
+        { "id": 2, "name": "Group 2", "sectionName": null },
+        { "id": 1, "name": "Group 1", "sectionName": null },
+        { "id": 4, "name": "Group 11", "sectionName": null },
+        { "id": 3, "name": "Group 3", "sectionName": null }
+      ],
+      "expected": [1, 2, 3, 5, 4]
+    },
+    {
+      "name": "department first, then name; no department sorts first",
+      "groups": [
+        { "id": 1, "name": "A", "sectionName": "Marketing" },
+        { "id": 2, "name": "B", "sectionName": "Accounting" },
+        { "id": 3, "name": "A", "sectionName": "Accounting" },
+        { "id": 4, "name": "C", "sectionName": null }
+      ],
+      "expected": [4, 3, 2, 1]
+    },
+    {
+      "name": "case-insensitive ties fall back to the id",
+      "groups": [
+        { "id": 9, "name": "a", "sectionName": null },
+        { "id": 3, "name": "A", "sectionName": null }
+      ],
+      "expected": [3, 9]
+    },
+    {
+      "name": "letters A to F",
+      "groups": [
+        { "id": 6, "name": "F", "sectionName": null },
+        { "id": 1, "name": "A", "sectionName": null },
+        { "id": 3, "name": "C", "sectionName": null },
+        { "id": 2, "name": "B", "sectionName": null },
+        { "id": 5, "name": "E", "sectionName": null },
+        { "id": 4, "name": "D", "sectionName": null }
+      ],
+      "expected": [1, 2, 3, 4, 5, 6]
+    }
+  ],
+  "ranges": [
+    { "ordered": [10, 20, 30, 40, 50], "from": 20, "to": 40, "expected": [20, 30, 40], "error": "none" },
+    { "ordered": [10, 20, 30, 40, 50], "from": 30, "to": 30, "expected": [30], "error": "none" },
+    { "ordered": [10, 20, 30, 40, 50], "from": 10, "to": 50, "expected": [10, 20, 30, 40, 50], "error": "none" },
+    { "ordered": [10, 20, 30, 40, 50], "from": 40, "to": 20, "expected": [], "error": "toBeforeFrom" },
+    { "ordered": [10, 20, 30, 40, 50], "from": 99, "to": 20, "expected": [], "error": "fromNotInList" },
+    { "ordered": [10, 20, 30, 40, 50], "from": 10, "to": 99, "expected": [], "error": "toNotInList" },
+    { "ordered": [30, 20, 10], "from": 30, "to": 10, "expected": [30, 20, 10], "error": "none" }
+  ],
+  "runs": [
+    { "ordered": [1, 2, 3, 4, 5, 6], "members": [1, 2, 3], "expected": [[1, 3, 3]] },
+    { "ordered": [1, 2, 3, 4, 5, 6], "members": [1, 2, 3, 5], "expected": [[1, 3, 3], [5, 5, 1]] },
+    { "ordered": [1, 2, 3, 4, 5, 6], "members": [6, 4, 2], "expected": [[2, 2, 1], [4, 4, 1], [6, 6, 1]] },
+    { "ordered": [1, 2, 3, 4, 5, 6], "members": [], "expected": [] },
+    { "ordered": [1, 2, 3, 4, 5, 6], "members": [1, 2, 3, 4, 5, 6], "expected": [[1, 6, 6]] },
+    { "ordered": [1, 2, 3], "members": [9, 2], "expected": [[2, 2, 1]] }
+  ]
+}

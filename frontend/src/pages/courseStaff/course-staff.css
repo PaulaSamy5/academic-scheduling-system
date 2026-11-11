@@ -135,3 +135,17 @@ label.cs-reuse-row { cursor: pointer; }
 .cs-reuse-unmatched > summary { cursor: pointer; }
 .cs-reuse-unmatched .cs-reuse-row { margin-top: 6px; }
 .cs-reuse-unmatched .cs-reuse-row > svg { margin-top: 2px; color: var(--text-faint); flex-shrink: 0; }
+
+/* ── The Groups a teacher is responsible for (R-STF-19) ───── */
+.cs-links { margin: -2px 0 2px 42px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.cs-links-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-muted); min-width: 0; }
+.cs-links-label { font-weight: 600; }
+.cs-links-chip { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; height: 24px; padding: 0 4px 0 9px; border-radius: 999px; font-weight: 600; font-size: 12px; color: var(--text); background: var(--accent-soft); }
+.cs-links-chip button { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer; }
+.cs-links-chip button:hover { background: color-mix(in srgb, var(--text) 12%, transparent); }
+.cs-links-add { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 10px; border-radius: 999px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; color: var(--accent); background: transparent; border: 1px dashed var(--accent); }
+.cs-links-add:hover { background: var(--accent-soft); }
+.cs-links-notice { margin: 0; font-size: 12px; color: var(--warn); }
+.cs-links-picker { padding: 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+@media (max-width: 640px) { .cs-links { margin-left: 0; } }
+.cs-links-scope { margin: 0 0 8px; font-size: 12px; color: var(--text-faint); }

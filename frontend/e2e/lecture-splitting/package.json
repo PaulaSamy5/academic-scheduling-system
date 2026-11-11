@@ -1,0 +1,8 @@
+{
+  "name": "lecture-splitting-e2e",
+  "private": true,
+  "type": "module",
+  "description": "Opt-in UI scenario suite for Lecture Splitting. Separate from the app's own dependencies.",
+  "scripts": { "test": "node all.mjs" },
+  "dependencies": { "playwright-core": "^1.49.0" }
+}

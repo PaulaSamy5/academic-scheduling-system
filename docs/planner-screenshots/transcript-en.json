@@ -1,0 +1,42 @@
+[
+ {
+  "you": "make Dr Saad's day off Monday",
+  "assistant": "Done ✔ Dr Saad: off on Monday. Nothing needed to move."
+ },
+ {
+  "you": "Level 4 day off Tuesday",
+  "assistant": "Done ✔ Level 4: off on Tuesday. I moved 8 sessions and re-checked every rule: no conflicts.\n\nShow what changed (8 sessions changed)"
+ },
+ {
+  "you": "free Saturday for the TAs",
+  "assistant": "Done ✔ TAs: free on Saturday where possible. I moved 6 sessions and re-checked every rule: no conflicts.\n\nI could not free Saturday for everyone: Ezz still teach then.\nShow what changed (6 sessions changed)"
+ },
+ {
+  "you": "reduce the gaps between lectures",
+  "assistant": "Done ✔ Fewer empty periods between sessions. I moved 8 sessions and re-checked every rule: no conflicts.\n\nEmpty periods between sessions: 1 before, 0 now.\nShow what changed (8 sessions changed)"
+ },
+ {
+  "you": "Level 2 labs on different days",
+  "assistant": "Done ✔ Level 2 labs on different days. I moved 6 sessions and re-checked every rule: no conflicts.\n\n✔ Every group's labs are on different days.\nShow what changed (6 sessions changed)"
+ },
+ {
+  "you": "spread this doctor's lectures over two days",
+  "assistant": "Which doctor? Type the name."
+ },
+ {
+  "you": "Dr Saad",
+  "assistant": "Done ✔ Dr Saad: on at most 2 days. I moved 2 sessions and re-checked every rule: no conflicts.\n\n✔ Dr Saad now teaches on Saturday, Sunday only.\nShow what changed (2 sessions changed)"
+ },
+ {
+  "you": "Level 4 BT day off Sunday",
+  "assistant": "I cannot do \"Level 4 (Business Technology): off on Sunday\". The reason: MKT 404 Lecture would have no suitable time after this (teacher availability, rooms or the groups' days off). But \"Level 4 (Business Technology): off on Monday\" works. Should I do that?\n\nYes, do it\nNo"
+ },
+ {
+  "you": "Yes, do it",
+  "assistant": "Done ✔ Level 4 (Business Technology): off on Monday. I moved 8 sessions and re-checked every rule: no conflicts.\n\nShow what changed (8 sessions changed)"
+ },
+ {
+  "you": "what is the weather",
+  "assistant": "I did not understand that. Try for example: \"make Dr Ahmed's day off Monday\", \"Level 4 day off Tuesday\" or \"reduce the gaps\". Or type \"help\"."
+ }
+]

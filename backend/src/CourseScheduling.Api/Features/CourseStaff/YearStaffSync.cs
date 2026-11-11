@@ -60,7 +60,7 @@ public static class YearStaffSync
 
     /// <summary>The yearly staff of a course, with each person loaded.</summary>
     public static Task<List<CourseYearStaff>> LoadAsync(SchedulingDbContext db, int courseId, int academicYearId, CancellationToken ct) =>
-        db.CourseYearStaff.Include(x => x.StaffMember).Where(x => x.CourseId == courseId && x.AcademicYearId == academicYearId).ToListAsync(ct);
+        db.CourseYearStaff.Include(x => x.StaffMember).Include(x => x.Groups).Where(x => x.CourseId == courseId && x.AcademicYearId == academicYearId).ToListAsync(ct);
 
     /// <summary>
     /// A brand-new offering starts with its course's staff for that academic year (R-STF-18). Existing offerings are never touched by this.
@@ -82,6 +82,39 @@ public static class YearStaffSync
         foreach (var added in Plan(offering, course, year).ToAdd)
         {
             offering.Staff.Add(added);
+        }
+
+        ApplyYearLinks(offering, year);
+    }
+
+    /// <summary>
+    /// R-STF-19: gives the offering's staff the Group links the yearly staff has. Add-only, like the staff themselves: a person who
+    /// already has links on the offering keeps them, and a link that would break the rules (two TAs of one component on a Group)
+    /// is left out. The offering's staff and their links must be loaded.
+    /// </summary>
+    public static void ApplyYearLinks(CourseOffering offering, IEnumerable<CourseYearStaff> yearStaff)
+    {
+        foreach (var y in yearStaff.Where(y => y.Groups.Count > 0))
+        {
+            var target = offering.Staff.FirstOrDefault(s => s.StaffMemberId == y.StaffMemberId);
+            if (target is null || target.Groups.Count > 0)
+            {
+                continue;
+            }
+
+            var wanted = y.Groups.Select(g => g.GroupId).Distinct().ToList();
+            var tentative = offering.Staff.Select(s => new StaffGroupLink(
+                s.StaffMemberId, s.StaffMember?.FullName ?? string.Empty, s.RoleAtAssignment, s.Components, s.StaffMember?.IsActive ?? true,
+                s == target ? wanted : s.Groups.Select(g => g.GroupId).ToList())).ToList();
+            if (StaffGroupRules.Validate(tentative, id => $"Group {id}") is not null)
+            {
+                continue;
+            }
+
+            foreach (var id in wanted)
+            {
+                target.Groups.Add(new OfferingStaffGroup { GroupId = id });
+            }
         }
     }
 }

@@ -385,6 +385,7 @@ public sealed class OfferingsController(SchedulingDbContext db) : ControllerBase
         .Include(o => o.Audiences).ThenInclude(a => a.Specialization)
         .Include(o => o.Audiences).ThenInclude(a => a.Section)
         .Include(o => o.Staff).ThenInclude(s => s.StaffMember)
+        .Include(o => o.Staff).ThenInclude(s => s.Groups)
         .Include(o => o.Sessions)
         .AsSplitQuery();
 
@@ -402,7 +403,7 @@ public sealed class OfferingsController(SchedulingDbContext db) : ControllerBase
             .ToList(),
         o.Staff
             .OrderByDescending(s => s.IsPrimaryDoctor).ThenBy(s => s.RoleAtAssignment).ThenBy(s => s.StaffMember.FullName)
-            .Select(s => new OfferingStaffDto(s.Id, s.StaffMemberId, s.StaffMember.FullName, s.StaffMember.Email, s.RoleAtAssignment, s.IsPrimaryDoctor, s.StaffMember.IsActive, CourseComponents.ToTypes(s.Components)))
+            .Select(s => new OfferingStaffDto(s.Id, s.StaffMemberId, s.StaffMember.FullName, s.StaffMember.Email, s.RoleAtAssignment, s.IsPrimaryDoctor, s.StaffMember.IsActive, CourseComponents.ToTypes(s.Components), s.Groups.Select(g => g.GroupId).Order().ToList()))
             .ToList(),
         new SessionCountsDto(
             o.Sessions.Count(s => s.Type == SessionType.Lecture),
@@ -427,7 +428,7 @@ public sealed record OfferingDto(
 /// <summary>ProgramId/ProgramName are null for a "common to every Program at this Level" audience (R-ACAD-09). SectionId/SectionName (the "Department") are an optional narrowing within the Program, independent of Specialization.</summary>
 public sealed record AudienceDto(int Id, int? ProgramId, string? ProgramName, int? SpecializationId, string? SpecializationName, int? SectionId, string? SectionName, int? Level);
 
-public sealed record OfferingStaffDto(int Id, int StaffId, string FullName, string? Email, StaffRole Role, bool IsPrimaryDoctor, bool IsActive, IReadOnlyList<SessionType> Components);
+public sealed record OfferingStaffDto(int Id, int StaffId, string FullName, string? Email, StaffRole Role, bool IsPrimaryDoctor, bool IsActive, IReadOnlyList<SessionType> Components, IReadOnlyList<int>? GroupIds = null);   // R-STF-19: the Groups this person is responsible for
 
 public sealed record SessionCountsDto(int Lecture, int Tutorial, int Lab);
 

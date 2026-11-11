@@ -5,6 +5,7 @@
     <Project Path="src/CourseScheduling.Infrastructure/CourseScheduling.Infrastructure.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/CourseScheduling.Api.Tests/CourseScheduling.Api.Tests.csproj" />
     <Project Path="tests/CourseScheduling.Domain.Tests/CourseScheduling.Domain.Tests.csproj" />
   </Folder>
 </Solution>

@@ -1,31 +1,14 @@
-import { useState, type DragEvent } from 'react'
+import { useEffect, useRef, useState, type DragEvent } from 'react'
 import { CircleAlert, DoorOpen, Globe, TriangleAlert, UserRound, Users } from 'lucide-react'
-import { DAYS, PERIODS, type Session, type SlotAvailability, type TeachingDay } from '../../api/types'
+import { PERIOD_TIMES } from '../../api/timetableExport'
+import { DAYS, PERIODS, periodRange, type Session, type SlotAvailability, type TeachingDay } from '../../api/types'
 import { REVIEW_ROOM_LABEL, isRoomTba, needsRoomReview, roomText } from '../../api/roomStatus'
 import { groupShortName } from '../../api/cardModel'
+import { createDragSession } from '../../api/dragSession'
+import { setDragGhost } from './dragGhost'
 
 export const DRAG_UCARD = 'application/x-scheduling-ucard'
 export const DRAG_SESSION_CHIP = 'application/x-scheduling-chip'
-
-/**
- * The browser's default drag image is a full-size copy of whatever was grabbed, drawn at the grab offset, so it never
- * lines up with the cell under the pointer. It is hidden, and the grid draws its own preview snapped to the target
- * cells (see DropPreview) instead.
- */
-const blankDragImage = typeof Image !== 'undefined' ? Object.assign(new Image(), { src: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7' }) : null
-export function hideNativeDragImage(e: DragEvent | React.DragEvent) {
-  if (blankDragImage) e.dataTransfer.setDragImage(blankDragImage, 0, 0)
-}
-
-const PERIOD_TIMES: Record<number, string> = {
-  1: '9:00 – 9:50',
-  2: '9:50 – 10:40',
-  3: '10:40 – 11:30',
-  4: '11:30 – 12:30',
-  5: '12:30 – 1:20',
-  6: '1:20 – 2:10',
-  7: '2:10 – 3:00',
-}
 
 const DAY_ABBR: Record<string, string> = {
   Saturday:  'Sat',
@@ -49,6 +32,7 @@ export default function TimetableGridV2({
   periodCount,
   preview,
   draggingSessionId,
+  selectedSessionId = null,
   onCellDrop,
   onChipDragStart,
   onChipDragEnd,
@@ -61,6 +45,8 @@ export default function TimetableGridV2({
   /** What is being placed, for the drop preview (null when nothing is being dragged). */
   preview: { label: string } | null
   draggingSessionId: number | null
+  /** The session whose details are open, outlined on the grid. */
+  selectedSessionId?: number | null
   onCellDrop: (day: TeachingDay, startPeriod: number, source: 'ucard' | 'chip', sessionId?: number) => void
   onChipDragStart: (session: Session) => void
   onChipDragEnd: () => void
@@ -73,6 +59,10 @@ export default function TimetableGridV2({
   const [expandedCell, setExpandedCell] = useState<string | null>(null)
 
   const slotAt = (day: TeachingDay, period: number) => slots?.get(slotKey(day, period))
+
+  // The drop highlight belongs to a drag that is running: when nothing is being placed any more (dropped, cancelled, Escape),
+  // no hovered period or preview may be left behind.
+  useEffect(() => { if (!slots) setHover(null) }, [slots])
 
   const canDrop = (day: TeachingDay, period: number) => {
     const slot = slotAt(day, period)
@@ -244,6 +234,7 @@ export default function TimetableGridV2({
         <SessionChip
           session={s}
           isDragging={draggingSessionId === s.id}
+          isSelected={selectedSessionId === s.id}
           span={span}
           onDragStart={onChipDragStart}
           onDragEnd={onChipDragEnd}
@@ -322,6 +313,7 @@ export default function TimetableGridV2({
             key={s.id}
             session={s}
             isDragging={draggingSessionId === s.id}
+            isSelected={selectedSessionId === s.id}
             span={1}
             onDragStart={onChipDragStart}
             onDragEnd={onChipDragEnd}
@@ -367,8 +359,8 @@ function DropPreview({ period, periodCount, label, slot }: { period: number; per
     <div
       className={`tt-drop-preview ${tone}`}
       style={{
-        left: `calc(80px + (100% - 80px) * ${(period - 1) / PERIODS.length})`,
-        width: `calc((100% - 80px) * ${visibleSpan / PERIODS.length})`,
+        left: `calc(var(--tt-day-col) + (100% - var(--tt-day-col)) * ${(period - 1) / PERIODS.length})`,
+        width: `calc((100% - var(--tt-day-col)) * ${visibleSpan / PERIODS.length})`,
       }}
       aria-hidden
     >
@@ -384,6 +376,7 @@ function DropPreview({ period, periodCount, label, slot }: { period: number; per
 function SessionChip({
   session: s,
   isDragging,
+  isSelected,
   span,
   onDragStart,
   onDragEnd,
@@ -391,6 +384,7 @@ function SessionChip({
 }: {
   session: Session
   isDragging: boolean
+  isSelected: boolean
   /** Number of periods this chip spans (1 = normal, >1 = merged). */
   span: number
   onDragStart: (s: Session) => void
@@ -399,6 +393,14 @@ function SessionChip({
 }) {
   const hasConflict = s.issues.some((i) => i.severity === 'Conflict')
   const hasWarning = s.issues.some((i) => i.severity === 'Warning')
+  // What the warning is about (including staff availability, R-CF-12..14), so the mark is not a mystery.
+  const issueText = s.issues.filter((i) => i.severity !== 'Info').map((i) => `• ${i.message}`).join('\n')
+
+  // One drag at a time: dragend closes it, and so does this chip being removed mid-drag (a removed element never gets dragend).
+  const drag = useRef(createDragSession()).current
+  const endDrag = useRef(onDragEnd)
+  endDrag.current = onDragEnd
+  useEffect(() => () => { if (drag.end()) endDrag.current() }, [drag])
   const groups = s.groups.map((g) => (g.participation === 'Part' ? `${g.name}(p)` : g.name)).join(', ')
   // On the chip itself: the first two groups by their short name ("A", not "Group A"), then "+N"; the full list is in the tooltip.
   const short = (g: Session['groups'][number]) => (g.participation === 'Part' ? `${groupShortName(g.name)}(p)` : groupShortName(g.name))
@@ -413,6 +415,7 @@ function SessionChip({
         `type-${s.type}`,
         s.isOnline ? 'online' : '',
         isDragging ? 'dragging' : '',
+        isSelected ? 'selected' : '',
         hasConflict ? 'has-conflict' : hasWarning ? 'has-warning' : '',
         span > 1 ? 'tt-chip-wide' : '',
         s.groups.length > 1 ? 'tt-chip-shared' : '',
@@ -422,21 +425,29 @@ function SessionChip({
       style={{ ['--type' as string]: `var(--${s.type.toLowerCase()})` }}
       draggable
       onDragStart={(e) => {
+        drag.begin()
         e.dataTransfer.setData(DRAG_SESSION_CHIP, String(s.id))
         e.dataTransfer.effectAllowed = 'move'
-        hideNativeDragImage(e)
-        // Defer so Chromium does not cancel drag immediately when state updates
-        setTimeout(() => onDragStart(s), 0)
+        setDragGhost(e, { code: s.courseCode, type: s.type, detail: `${s.day} · ${periodRange(s.startPeriod, s.periodCount)}` })
+        // Defer so Chromium does not cancel the drag when state updates; skipped if the drag has already ended.
+        setTimeout(() => drag.ifLive(() => onDragStart(s)), 0)
       }}
-      onDragEnd={() => onDragEnd()}
+      onDragEnd={() => { if (drag.end()) onDragEnd() }}
       onClick={() => onClick(s)}
-      title={`${s.courseCode} ${s.type} — ${s.courseName}\nGroups: ${groups}\nDrag to move, click for details`}
+      aria-pressed={isSelected}
+      title={`${s.courseCode} ${s.type} — ${s.courseName}${s.lectureBatch ? `\n${s.lectureBatch.displayLabel} · ${s.lectureBatch.differsFromPlan ? 'Differs from Plan' : 'Matches Plan'}` : ''}\nGroups: ${groups}${issueText ? `\n${issueText}` : ''}\nDrag to move, click for details`}
     >
       {/* Top row: course code, coloured type pill, then status marks (shared / online / warning) */}
       <div className="tt-chip-top">
         <span className="tt-chip-code">{s.courseCode}</span>
         <span className="tt-type-pill">{shortType[s.type]}</span>
         {span > 1 && <span className="tt-chip-span">×{span}p</span>}
+        {s.lectureBatch && (
+          <span className={`tt-lec-tag ${s.lectureBatch.differsFromPlan ? 'is-diff' : ''}`}
+            title={`${s.lectureBatch.displayLabel}: ${s.lectureBatch.differsFromPlan ? 'Differs from Plan' : 'Matches Plan'}`}>
+            L{s.lectureBatch.position}
+          </span>
+        )}
         <span className="tt-chip-marks">
           {s.groups.length > 1 && span > 1 && (
             <span className="tt-shared-tag" title={`Shared by ${s.groups.length} groups`}>
@@ -445,12 +456,13 @@ function SessionChip({
           )}
           {s.isOnline && <Globe size={11} aria-label="Online" />}
           {hasConflict ? (
-            <CircleAlert size={12} color="var(--bad)" />
+            <span className="tt-chip-flag is-bad" title={issueText}><CircleAlert size={11} aria-label="Conflict" /></span>
           ) : hasWarning ? (
-            <TriangleAlert size={12} color="var(--warn)" />
+            <span className="tt-chip-flag is-warn" title={issueText}><TriangleAlert size={11} aria-label="Warning" /></span>
           ) : null}
         </span>
       </div>
+      {span > 1 && <span className="tt-chip-title" title={s.courseName}>{s.courseName}</span>}
 
       {/* Details: room · groups, then staff */}
       <div className="tt-chip-details">

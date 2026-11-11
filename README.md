@@ -4,6 +4,7 @@ A timetable tool for the Faculty's schedulers. Staff build each term's weekly ti
 
 - Business rules: [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md). Rule IDs such as `R-GC-04` are referenced throughout the code.
 - Domain model: [docs/DOMAIN-MODEL-PROPOSAL.md](docs/DOMAIN-MODEL-PROPOSAL.md)
+- Lecture Splitting (manual lecture batches per course): [docs/LECTURE-SPLITTING.md](docs/LECTURE-SPLITTING.md)
 
 ## Stack
 

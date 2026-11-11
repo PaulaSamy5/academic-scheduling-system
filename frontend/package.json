@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test tests/staffComponents.test.ts tests/reuseTerms.test.ts tests/primaryDoctor.test.ts tests/modalDismiss.test.ts tests/staffEmailValidation.test.ts tests/roomCategories.test.ts tests/roomStatus.test.ts tests/audienceSelection.test.ts tests/cardModel.test.ts"
+    "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test tests/staffComponents.test.ts tests/reuseTerms.test.ts tests/primaryDoctor.test.ts tests/modalDismiss.test.ts tests/staffEmailValidation.test.ts tests/roomCategories.test.ts tests/roomStatus.test.ts tests/audienceSelection.test.ts tests/cardModel.test.ts tests/programTabs.test.ts tests/listboxNav.test.ts tests/availability.test.ts tests/dragSession.test.ts tests/groupOrder.test.ts tests/lectureSplit.test.ts tests/groupLinks.test.ts tests/timetableExport.test.ts tests/cardFilter.test.ts tests/planner.test.ts"
   },
   "devDependencies": {
     "@types/react": "^19.3.0",
@@ -18,6 +18,8 @@
   },
   "dependencies": {
     "@tanstack/react-query": "^5.104.0",
+    "docx": "^9.15.3",
+    "jspdf": "^4.2.1",
     "lucide-react": "^1.48.0",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",

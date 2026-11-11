@@ -839,7 +839,10 @@ a { color: var(--accent); }
   .level-cards { grid-template-columns: repeat(2, 1fr); }
 }
 @media (max-width: 760px) {
-  .shell { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  /* Stacked layout: the navigation sits on top and the page flows below it, so the document scrolls. (With a fixed-height shell
+     the page got whatever was left under the navigation: about 240px at 390px wide, which collapsed the timetable to nothing.) */
+  .shell { grid-template-columns: 1fr; grid-template-rows: auto 1fr; height: auto; min-height: 100%; }
+  .main { overflow: visible; }
   .sidebar { border-right: none; border-bottom: 1px solid var(--border); }
   .workspace { grid-template-columns: 1fr; }
   .form-grid { grid-template-columns: 1fr; }

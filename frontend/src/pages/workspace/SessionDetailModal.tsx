@@ -37,8 +37,12 @@ import {
   X,
 } from 'lucide-react'
 import { ApiError } from '../../api/client'
-import { keys, offeringsApi, schedulingApi, useGroups, usePrograms, useSections, useStaff } from '../../api/hooks'
+import { keys, lectureSplitApi, offeringsApi, schedulingApi, useGroups, useLectureSplits, usePrograms, useSections, useStaff } from '../../api/hooks'
+import { driftText } from '../../api/lectureSplit'
+import { groupShortName } from '../../api/cardModel'
+import { PlanChip } from './lecture-split/BatchEditor'
 import AudiencePicker from '../../components/AudiencePicker'
+import AvailabilityBadge from '../../components/AvailabilityBadge'
 import type { AudienceContext } from '../../api/audienceSelection'
 import { useToast } from '../../components/toast'
 import { useTermSelection } from '../../state/TermContext'
@@ -208,11 +212,41 @@ function ViewPane({
 }) {
   const client = useQueryClient()
   const toast = useToast()
+  const { data: allStaff = [] } = useStaff()
+  const { year } = useTermSelection()
+  const { data: yearGroups = [] } = useGroups(year?.id)
+  const { data: splitPlans = [] } = useLectureSplits(termId)
+  const [unlinkConfirm, setUnlinkConfirm] = useState(false)
+  const [unlinking, setUnlinking] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const [removing, setRemoving] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const removeInFlight = useRef(false)   // set synchronously, so two quick clicks can only ever send one request
   const keepRef = useRef<HTMLButtonElement>(null)
+
+  const groupName = (id: number) => groupShortName(yearGroups.find((g) => g.id === id)?.name ?? `#${id}`)
+  const batch = session.lectureBatch ?? null
+  // A lecture of a course that has a lecture split, but that belongs to none of its lectures (imported, or scheduled before the split).
+  const unlinkedInSplit = !batch && session.type === 'Lecture' && splitPlans.some((p) => p.offeringId === session.offeringId)
+
+  async function handleUnlink() {
+    setUnlinking(true)
+    setError(null)
+    try {
+      await lectureSplitApi.setSessionBatch(session.id, null)
+      await Promise.all([
+        client.invalidateQueries({ queryKey: keys.timetable(termId) }),
+        client.invalidateQueries({ queryKey: keys.lectureSplits(termId) }),
+        client.invalidateQueries({ queryKey: ['lecture-split'] }),
+      ])
+      toast.success('Session taken out of the lecture split. Its groups were not changed.')
+      setUnlinkConfirm(false)
+    } catch (e) {
+      setError(e)
+    } finally {
+      setUnlinking(false)
+    }
+  }
 
   async function handleDelete() {
     if (removeInFlight.current) return
@@ -297,6 +331,32 @@ function ViewPane({
             Whole-level session: checked as one cohort, not against individual groups. Use <strong>Assign groups</strong> once groups exist (this same session is updated).
           </p>
         )}
+        {batch && (
+          <div className="sdm-lecture" aria-label="Lecture split">
+            <div className="sdm-lecture-head">
+              <strong>{batch.displayLabel}</strong>
+              <PlanChip differs={batch.differsFromPlan} />
+            </div>
+            <p className="sdm-note">
+              Planned groups for this lecture: {batch.plannedGroupIds.map(groupName).join(', ')}.
+              {batch.differsFromPlan
+                ? <> This session differs: {driftText(batch.addedGroupIds, batch.removedGroupIds, groupName)}. The plan itself is unchanged.</>
+                : <> The groups below are exactly the planned groups.</>}
+            </p>
+            {unlinkConfirm ? (
+              <div className="sdm-lecture-confirm">
+                <span>Take this session out of {batch.displayLabel}? Its groups, time, room and staff stay as they are.</span>
+                <button className="sdm-btn" disabled={unlinking} onClick={() => setUnlinkConfirm(false)}>Keep it linked</button>
+                <button className="sdm-btn sdm-btn-danger" disabled={unlinking} onClick={handleUnlink}>{unlinking ? 'Working…' : 'Take it out'}</button>
+              </div>
+            ) : (
+              <button className="sdm-link" onClick={() => setUnlinkConfirm(true)}>Take out of this lecture split…</button>
+            )}
+          </div>
+        )}
+        {unlinkedInSplit && (
+          <p className="sdm-note">Not linked to a lecture of this course’s split. It stays as it is; open Lecture Splitting if it should count as one of the lectures.</p>
+        )}
         {session.groups.length > 0 && (
           <div className="sdm-chips">
             {session.groups.map((g) => {
@@ -335,6 +395,7 @@ function ViewPane({
                 <span className="sdm-avatar" aria-hidden="true">{initialsOf(s.fullName)}</span>
                 <span className="sdm-staff-name" title={s.fullName}>{s.fullName}</span>
                 {!s.isActive && <span className="sdm-badge sdm-badge-warn">Inactive</span>}
+                {(() => { const m = allStaff.find((x) => x.id === s.staffId); return m ? <AvailabilityBadge staff={m} compact /> : null })()}
                 <span className="sdm-role">{roleLabel(s.role)}</span>
               </div>
             ))}
@@ -474,12 +535,25 @@ function EditPane({
   const staffOptions: StaffOption[] = (check.data?.staffOptions ?? []).filter((s) => s.canTeachType)
   const rooms = check.data?.availableRooms ?? []
   const chosenRoomFree = roomId === null || rooms.some((r) => r.id === roomId)
+
+  // Lecture Splitting: a session of a lecture may attend with different groups than planned. Changing who attends an existing
+  // session is confirmed explicitly; the plan itself is never touched, and every rule is re-checked by the server.
+  const lectureBatch = session.lectureBatch ?? null
+  const savedGroupIds = new Set(session.groups.map((g) => g.groupId))
+  const groupsChanged = groupInputs.length !== savedGroupIds.size || groupInputs.some((g) => !savedGroupIds.has(g.groupId))
+  const [confirmGroups, setConfirmGroups] = useState(false)
+  const needsGroupConfirm = !!lectureBatch && groupsChanged
+  const planned = new Set(lectureBatch?.plannedGroupIds ?? [])
+  const nowAdded = groupInputs.map((g) => g.groupId).filter((id) => !planned.has(id))
+  const nowMissing = (lectureBatch?.plannedGroupIds ?? []).filter((id) => !groupInputs.some((g) => g.groupId === id))
+  const plannedName = (id: number) => groupShortName(yearGroups.find((g) => g.id === id)?.name ?? `#${id}`)
   const canSave =
     !!check.data &&
     check.data.isAllowed &&
     roomReady(room, session.isOnline, chosenRoomFree) &&
     !check.isFetching &&
-    !saving
+    !saving &&
+    (!needsGroupConfirm || confirmGroups)
 
   async function handleSave() {
     setSaving(true)
@@ -526,6 +600,22 @@ function EditPane({
           <p className="sdm-note">
             No groups yet: this is a whole-level session. Pick the groups that attend; this same session is updated (nothing is duplicated).
           </p>
+        )}
+        {lectureBatch && (
+          <div className="sdm-lecture" aria-label="Lecture split">
+            <div className="sdm-lecture-head">
+              <strong>{lectureBatch.displayLabel}</strong>
+              <PlanChip differs={nowAdded.length > 0 || nowMissing.length > 0} />
+              <button type="button" className="sdm-link" onClick={() => setGroupInputs(lectureBatch.plannedGroupIds.map((groupId) => ({ groupId, participation: 'Whole' as const, partStudentCount: null })))}>
+                Use the planned groups
+              </button>
+            </div>
+            <p className="sdm-note">
+              Planned: {lectureBatch.plannedGroupIds.map(plannedName).join(', ')}.
+              {(nowAdded.length > 0 || nowMissing.length > 0) && <> With your choice: {driftText(nowAdded, nowMissing, plannedName)}.</>}
+              {' '}This only changes who attends this session; the plan and its other sessions stay as they are, and the session stays linked.
+            </p>
+          </div>
         )}
         {yearGroups.length === 0 ? (
           <p className="sdm-note">There are no groups in this academic year yet. Add them under Academic structure.</p>
@@ -626,6 +716,7 @@ function EditPane({
                   <span className="sdm-staff-toggle-role">
                     {s.isBusy ? '⚠ busy' : !s.isActive ? 'inactive' : roleLabel(s.role)}
                   </span>
+                  <AvailabilityBadge staff={s} compact />
                   {on && <Check size={11} className="sdm-staff-toggle-check" />}
                 </button>
               )
@@ -696,6 +787,13 @@ function EditPane({
           )}
           {rejected.map((iss, i) => <IssueRow key={i} issue={iss} />)}
         </div>
+      )}
+
+      {needsGroupConfirm && (
+        <label className="sdm-check-row sdm-confirm-groups">
+          <input type="checkbox" checked={confirmGroups} onChange={(e) => setConfirmGroups(e.target.checked)} />
+          <span>Yes, change the groups attending this existing session. It stays linked to {lectureBatch!.displayLabel}.</span>
+        </label>
       )}
 
       {/* Footer */}

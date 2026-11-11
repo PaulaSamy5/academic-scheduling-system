@@ -1,10 +1,12 @@
 import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { useEffect } from 'react'
-import { BookOpen, CalendarDays, DoorOpen, Network, School, UserCog, Users } from 'lucide-react'
+import { BookOpen, CalendarDays, DoorOpen, FileImage, Network, School, Sparkles, UserCog, Users } from 'lucide-react'
 import { useTermSelection } from './state/TermContext'
 import { useAuth } from './state/AuthContext'
 import AccountMenu from './components/AccountMenu'
 import UsersPage from './pages/UsersPage'
+import BrandingPage from './pages/BrandingPage'
+import AgentPage from './pages/planner/AgentPage'
 import WorkspacePageV2 from './pages/workspace/WorkspacePageV2'
 import StructurePage from './pages/StructurePage'
 import CoursesPage from './pages/CoursesPage'
@@ -92,11 +94,13 @@ export default function App() {
         <TermPicker />
         <nav className="nav">
           <NavLink to="/timetable"><CalendarDays size={17} /> Timetable</NavLink>
+          <NavLink to="/planner"><Sparkles size={17} /> AI Assistant</NavLink>
           <NavLink to="/courses"><BookOpen size={17} /> Courses &amp; teaching</NavLink>
           <NavLink to="/structure"><Network size={17} /> Academic structure</NavLink>
           <NavLink to="/staff"><Users size={17} /> Staff</NavLink>
           <NavLink to="/rooms"><DoorOpen size={17} /> Rooms</NavLink>
           {user.isAdmin && <NavLink to="/users"><UserCog size={17} /> Users</NavLink>}
+          {user.isAdmin && <NavLink to="/export-identity"><FileImage size={17} /> Export identity</NavLink>}
         </nav>
         <div className="spacer" />
         <AccountMenu />
@@ -107,11 +111,13 @@ export default function App() {
         <Routes>
           <Route path="/" element={<Navigate to="/timetable" replace />} />
           <Route path="/timetable" element={<WorkspacePageV2 />} />
+          <Route path="/planner" element={<AgentPage />} />
           <Route path="/courses" element={<CoursesPage />} />
           <Route path="/structure" element={<StructurePage />} />
           <Route path="/staff" element={<StaffPage />} />
           <Route path="/rooms" element={<RoomsPage />} />
           {user.isAdmin && <Route path="/users" element={<UsersPage />} />}
+          {user.isAdmin && <Route path="/export-identity" element={<BrandingPage />} />}
           <Route path="*" element={<Navigate to="/timetable" replace />} />
         </Routes>
       </main>

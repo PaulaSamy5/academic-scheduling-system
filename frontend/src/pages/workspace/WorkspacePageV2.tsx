@@ -2,8 +2,8 @@
  * Redesigned Timetable workspace.
  *
  * UX model:
- *  1. Top bar: Level selector → Group selector → Import button
- *  2. Left panel: Unscheduled sessions as draggable cards (filtered to the chosen group)
+ *  1. Program tabs (Business / BT), then a filter bar: Level selector → Group selector (+ Add group); Clear timetable at the right
+ *  2. Left panel: Unscheduled sessions as draggable cards (the chosen group's lectures, tutorials and labs)
  *  3. Right: timetable grid (6 days × 7 periods)
  *  4. Drag an unscheduled card → drop on a cell → room-picker popup appears → confirm
  *  5. Drag an existing chip → drop on another cell → same room-picker flow
@@ -15,20 +15,24 @@
  *   schedulingApi.create() / update() – persists the session
  */
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Ban,
   CalendarDays,
   Check,
+  ChevronsUp,
   CircleAlert,
   DoorOpen,
-  FileUp,
-  Globe,
+  FileDown,
+  FileText,
   GraduationCap,
+  Globe,
   Info,
   Layers,
   Plus,
+  Scissors,
+  Search,
   Trash2,
   TriangleAlert,
   UserRound,
@@ -37,13 +41,18 @@ import {
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { ApiError } from '../../api/client'
-import { keys, schedulingApi, useCourses, useGroups, useOfferings, usePrograms, useSections, useTimetable } from '../../api/hooks'
+import { keys, schedulingApi, useCourses, useGroups, useLectureSplits, useOfferings, usePrograms, useSections, useTimetable } from '../../api/hooks'
 import { LEVELS, periodsFor, typesOffered } from '../../api/types'
-import { AudiencePopover } from '../../components/AudiencePicker'
+import { groupsOf, programTabs, resolveSelection, type TabSelection } from '../../api/programTabs'
+import FilterSelect, { type FilterOption } from '../../components/FilterSelect'
+import { groupChipLabel, groupShortName } from '../../api/cardModel'
+import { batchCardSpecs, findPlan, groupsLabel, scheduledBatchIdsOf, type BatchCardSpec } from '../../api/lectureSplit'
+import { orderGroups } from '../../api/groupOrder'
 import { getRoomBadgeLabel, groupRoomsByCategory } from '../../api/roomCategories'
 import { REVIEW_ROOM_LABEL, ROOM_TBA_LABEL, isRoomTba, needsRoomReview, pickRoom, pickTba, roomChoiceFrom, roomIdOf, roomReady, roomStatusOf, setReview } from '../../api/roomStatus'
 import type {
   Group,
+  LectureSplitSummary,
   Offering,
   SchedulingIssue,
   Session,
@@ -54,13 +63,16 @@ import type {
 import { periodRange, roleLabel } from '../../api/types'
 import { EmptyState, IssueList, Modal, Spinner, TypeBadge } from '../../components/ui'
 import { useToast } from '../../components/toast'
+import { exportTimetable, type ExportFormat } from '../../api/exportTimetableFile'
+import { TYPE_FILTER_LABEL, countByType, filterCards, type TypeFilter } from '../../api/cardFilter'
 import { useTermSelection } from '../../state/TermContext'
-import ImportTimetableDialog from './ImportTimetableDialog'
 import SessionDetailModal from './SessionDetailModal'
 import CardDetailsPanel from './CardDetailsPanel'
 import { AddGroupButton, AddGroupPopover, useAddGroup } from './AddGroupControl'
+import AvailabilityBadge from '../../components/AvailabilityBadge'
 import TimetableGridV2 from './TimetableGridV2'
 import { UnscheduledCard, type UnscheduledItem } from './UnscheduledCard'
+import LectureSplitDialog from './lecture-split/LectureSplitDialog'
 import {
   compositionFromSession,
   defaultStaffFor,
@@ -73,19 +85,6 @@ import { intParam, useUrlParams } from '../../state/useUrlParams'
 import './timetable.css'
 
 // ─── helpers ────────────────────────────────────────────────────────────────
-
-/** Groups at a given level, excluding archived ones. */
-function groupsAtLevel(groups: Group[], level: number): Group[] {
-  return groups.filter((g) => g.level === level && !g.isArchived)
-}
-
-/**
- * Sessions visible for the chosen group. A session belongs to this group when
- * any of its SessionGroup rows has groupId === chosen group id.
- */
-function sessionsForGroup(sessions: Session[], groupId: number): Session[] {
-  return sessions.filter((s) => s.groups.some((g) => g.groupId === groupId))
-}
 
 /** Whether an offering's audience covers a group: Level, Program, Department and Specialization all narrow it (a null part means "any"). */
 function audienceCoversGroup(a: Offering['audiences'][number], group: Group): boolean {
@@ -109,7 +108,7 @@ function groupsWithSession(sessions: Session[], offeringId: number, type: Sessio
 }
 
 function cardFor(o: Offering, type: SessionType, groups: Group[], _maxPeriodsPerSession: number, key: string): UnscheduledItem {
-  const staffIds = defaultStaffFor(o, type)
+  const staffIds = defaultStaffFor(o, type, groups.map((g) => g.id))
   return {
     key,
     offeringId: o.id,
@@ -125,6 +124,16 @@ function cardFor(o: Offering, type: SessionType, groups: Group[], _maxPeriodsPer
     staffIds,
     staffSource: staffIds.length > 0 ? 'offering' : 'none',
     isOnline: false,
+  }
+}
+
+/** A card for one lecture (batch) of a saved split plan: its own key, its planned groups, and its lecture badge. */
+function batchCardFor(o: Offering, spec: BatchCardSpec, groups: Group[], maxPeriodsPerSession: number): UnscheduledItem {
+  const base = cardFor(o, 'Lecture', groups.filter((g) => spec.groupIds.includes(g.id)), maxPeriodsPerSession, spec.key)
+  return {
+    ...base,
+    isExtraSlot: spec.isExtraSlot,
+    batch: { batchId: spec.batchId, position: spec.position, total: spec.total, label: spec.label, plannedGroupIds: spec.plannedGroupIds, planStatus: spec.planStatus },
   }
 }
 
@@ -183,10 +192,18 @@ function hasGrouplessSession(sessions: Session[], offeringId: number, type: Sess
  */
 function buildLevelItems(
   offerings: Offering[], sessions: Session[], groups: Group[], level: number, program: number | null, maxPeriodsPerSession: number,
+  plans: LectureSplitSummary[] = [],
 ): UnscheduledItem[] {
   const items: UnscheduledItem[] = []
+  const scheduledBatches = scheduledBatchIdsOf(sessions)
   for (const o of offerings) {
     if (!offeringAtLevel(o, level, program)) continue
+    // Lecture Splitting: a course with a saved plan for this program and level shows one card per lecture instead of the single lecture card.
+    const plan = findPlan(plans, o.id, program, level)
+    if (plan) {
+      for (const spec of batchCardSpecs(plan, scheduledBatches)) items.push(batchCardFor(o, spec, groups, maxPeriodsPerSession))
+      continue
+    }
     const covered = groups.filter((g) => offeringCoversGroup(o, g))
     if (covered.length === 0) {
       for (const type of typesOffered(o)) {
@@ -213,11 +230,6 @@ function buildLevelItems(
   return items
 }
 
-/** How many lectures a group is covered by but has no lecture session for yet (planned in the Level timetable). */
-function countPendingLectures(offerings: Offering[], sessions: Session[], group: Group): number {
-  return offerings.filter((o) => offeringCoversGroup(o, group) && !groupsWithSession(sessions, o.id, 'Lecture').has(group.id)).length
-}
-
 // ─── Main page ───────────────────────────────────────────────────────────────
 
 export default function WorkspacePageV2() {
@@ -239,54 +251,82 @@ export default function WorkspacePageV2() {
   const { data: courses = [] } = useCourses()
   const timetable = useTimetable(termId)
   const sessions = timetable.data?.sessions ?? []
+  const { data: lectureSplits = [] } = useLectureSplits(termId)
+  const [splitOpen, setSplitOpen] = useState<{ offeringId: number | null } | null>(null)
 
-  // ── Level / Group selection ──────────────────────────────────────────────
+  // ── Program / Level / Group selection ────────────────────────────────────
+  // Program tabs come first: the tab picks the program, then Level, then (Level 3-4: Department →) Group, all inside it.
   // Levels 1–4 are fixed (R-ACAD-08), so the Level timetable is available even before any group exists.
   const availableLevels = LEVELS
-  // The selected level and group live in the URL (?level=…&group=…), so a refresh or a shared link restores them.
+  // The selected program, level and group live in the URL (?program=…&level=…&group=…), so a refresh or a shared link restores them.
   const { params, update } = useUrlParams()
-  const selectedLevel = intParam(params, 'level')
+  const urlLevel = intParam(params, 'level')
   const selectedGroupId = intParam(params, 'group')
-  // Two views of the same sessions: the Level timetable (shared lectures, each shown once) and one group's timetable.
-  const view: 'level' | 'group' = params.get('view') === 'group' ? 'group' : 'level'
-  const programFilter = intParam(params, 'program')
 
-  // Fall back to the first level / group once data has loaded and the URL names none (or one that no longer exists).
+  const tabs = useMemo(() => programTabs({ programs, sections, groups: allGroups }), [programs, sections, allGroups])
+  const tabsReady = programsLoaded && sectionsLoaded && groupsLoaded
+  const urlProgram = intParam(params, 'program')
+  // Never a program that has no tab (an old link, a deleted program): the first tab (Business) stands in for it.
+  const activeProgram = tabs.find((t) => t.id === urlProgram)?.id ?? tabs[0]?.id ?? null
+  const activeTab = tabs.find((t) => t.id === activeProgram) ?? null
+  const selectedLevel = urlLevel !== null && availableLevels.includes(urlLevel) ? urlLevel : availableLevels[0]
+
+  // Each tab keeps its own Level and Group for this page session, so coming back to a tab finds it as it was left.
+  const tabMemory = useRef(new Map<number, TabSelection>())
+
+  // Groups of the selected program and level only: a group of the other program is never offered or kept selected.
+  const levelGroups = useMemo(() => groupsOf(allGroups, activeProgram, selectedLevel), [allGroups, activeProgram, selectedLevel])
+  const selectedGroup = levelGroups.find((g) => g.id === selectedGroupId) ?? null
+  // One timetable, shaped by the selection: a group's own (its lectures, tutorials and labs), or, for a level that has no
+  // groups yet, the whole level as one cohort. There is no view to switch.
+  const view: 'level' | 'group' = selectedGroup ? 'group' : 'level'
+
+  // Settle the URL once data is in: a program that has a tab, a valid level, and a group that belongs to program + level
+  // (the first one of that level when none is chosen, none at all when the level has no groups).
   useEffect(() => {
-    if (selectedLevel === null || !availableLevels.includes(selectedLevel)) {
-      update({ level: availableLevels[0] }, { replace: true })
+    if (!tabsReady || activeProgram === null) return
+    const wanted = {
+      program: activeProgram,
+      level: selectedLevel,
+      group: levelGroups.some((g) => g.id === selectedGroupId) ? selectedGroupId : levelGroups[0]?.id ?? null,
     }
-  }, [selectedLevel])
+    if (urlProgram !== wanted.program || urlLevel !== wanted.level || selectedGroupId !== wanted.group) update(wanted, { replace: true })
+  }, [tabsReady, activeProgram, selectedLevel, levelGroups, selectedGroupId, urlProgram, urlLevel]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const levelGroups = useMemo(
-    () => (selectedLevel !== null ? groupsAtLevel(allGroups, selectedLevel) : []),
-    [allGroups, selectedLevel],
-  )
-
+  // Remember this tab's choice (only once it is consistent, so a half-switched URL never lands in the wrong tab's memory).
   useEffect(() => {
-    if (levelGroups.length > 0 && !levelGroups.some((g) => g.id === selectedGroupId)) {
-      update({ group: levelGroups[0]?.id ?? null }, { replace: true })
-    }
-  }, [levelGroups, selectedGroupId])
+    if (activeProgram === null || !tabsReady) return
+    if (selectedGroupId === null || selectedGroup) tabMemory.current.set(activeProgram, { level: selectedLevel, groupId: selectedGroupId })
+  }, [activeProgram, tabsReady, selectedLevel, selectedGroupId, selectedGroup])
 
-  const selectedGroup = allGroups.find((g) => g.id === selectedGroupId) ?? null
+  /** Switch tab in ONE URL change (program + its level + its group), so nothing of the previous program survives. */
+  function switchProgram(programId: number) {
+    if (programId === activeProgram) return
+    const next = resolveSelection(allGroups, programId, availableLevels, tabMemory.current.get(programId))
+    update({ program: programId, level: next.level, group: next.groupId })
+  }
 
-  // Level view scope: every group at the level, or just one program's (optional filter).
-  const levelPrograms = useMemo(() => {
-    const seen = new Map<number, string>()
-    for (const g of levelGroups) if (g.programId !== null && !seen.has(g.programId)) seen.set(g.programId, g.programName ?? `Program ${g.programId}`)
-    for (const o of offerings) {
-      for (const a of o.audiences) {
-        if (a.programId !== null && (a.level === null || a.level === selectedLevel) && !seen.has(a.programId)) seen.set(a.programId, a.programName ?? `Program ${a.programId}`)
-      }
+  function changeLevel(level: number) {
+    // Changing the Level resets the group to the first one of that level (the settle effect picks it).
+    update({ level, group: null })
+  }
+
+  const scopedGroups = levelGroups
+  /** Changes with the program, level or group shown, so the sidebar and grid fade in once when the selection changes (not on every data refresh). */
+  const selectionKey = `${activeProgram}:${selectedLevel}:${selectedGroup?.id ?? 'none'}`
+
+  // The active tab's marker slides to the new tab instead of jumping (measured from the tab itself, so any label width works).
+  const tabsNav = useRef<HTMLElement>(null)
+  const [tabMark, setTabMark] = useState<{ x: number; w: number } | null>(null)
+  useLayoutEffect(() => {
+    const place = () => {
+      const el = tabsNav.current?.querySelector<HTMLElement>('.tt-tab.on')
+      setTabMark((m) => (el && (!m || m.x !== el.offsetLeft || m.w !== el.offsetWidth) ? { x: el.offsetLeft, w: el.offsetWidth } : m))
     }
-    return [...seen].map(([id, name]) => ({ id, name }))
-  }, [levelGroups, offerings, selectedLevel])
-  const activeProgram = programFilter !== null && levelPrograms.some((p) => p.id === programFilter) ? programFilter : null
-  const scopedGroups = useMemo(
-    () => (activeProgram === null ? levelGroups : levelGroups.filter((g) => g.programId === activeProgram)),
-    [levelGroups, activeProgram],
-  )
+    place()
+    window.addEventListener('resize', place)
+    return () => window.removeEventListener('resize', place)
+  }, [activeProgram, tabs])
 
   // ── Reset on term change ─────────────────────────────────────────────────
   // Composition/placement/modal state that can't survive a term switch.
@@ -295,12 +335,17 @@ export default function WorkspacePageV2() {
     setPlacementSlot(null)
     setDetailSession(null)
     setMovingSession(null)
-    setImporting(false)
   }, [termId])
 
   // ── Drag & drop state ────────────────────────────────────────────────────
   const [draggingItem, setDraggingItem] = useState<UnscheduledItem | null>(null)
   const [movingSession, setMovingSession] = useState<Session | null>(null)
+  /**
+   * Set when a period accepted the drop (the browser sends `drop` before `dragend`). A drag that ends without one was
+   * released outside the grid, over a period that cannot take it, or cancelled with Escape: nothing is placed and nothing
+   * is sent, and every trace of the drag is cleared.
+   */
+  const dropAccepted = useRef(false)
 
   /** Composition being built — either from an unscheduled card or from an existing session being moved. */
   const [composition, setComposition] = useState<Composition | null>(null)
@@ -319,16 +364,14 @@ export default function WorkspacePageV2() {
     groups: allGroups,
     sections,
     programs,
-    levelProgramIds: levelPrograms.map((p) => p.id),
+    levelProgramIds: activeProgram !== null ? [activeProgram] : [],
     programHint: activeProgram,
     currentGroup: view === 'group' ? selectedGroup : null,
     ready: groupsLoaded && sectionsLoaded && programsLoaded && !!year,
     onCreated: (group, { levelWasUndivided }) => {
-      // The group lists are already refreshed, so the new group exists here. A level that had none moves to group-based
-      // scheduling (group view, new group selected); otherwise it is selected when you are in the group view. Existing
-      // sessions are untouched: assign the group to them from the session's Assign groups.
-      if (levelWasUndivided) update({ view: 'group', level: selectedLevel, group: group.id })
-      else if (view === 'group') update({ group: group.id })
+      // The group lists are already refreshed, so the new group exists here. It becomes the selected one (a level that had
+      // none now schedules by group). Existing sessions are untouched: assign the group to them from the session's Assign groups.
+      update({ group: group.id })
       toast.success(`Added ${group.displayName}${levelWasUndivided ? `. Level ${selectedLevel} now schedules by group.` : '.'}`)
     },
     onFailed: (text) => toast.error(`Group not added: ${text}`),
@@ -336,7 +379,6 @@ export default function WorkspacePageV2() {
   /** Staff chosen for one card only; cleared once it is scheduled. The offering's defaults are never rewritten by this. */
   const [cardStaff, setCardStaff] = useState<Record<string, number[]>>({})
 
-  const [importing, setImporting] = useState(false)
   const [clearConfirm, setClearConfirm] = useState(false)
   const [clearing, setClearing] = useState(false)
 
@@ -376,26 +418,36 @@ export default function WorkspacePageV2() {
       return sessions.filter((x) =>
         x.groups.length === 0 ? atLevel.has(x.offeringId) : x.type === 'Lecture' && x.groups.some((g) => ids.has(g.groupId)))
     }
-    return selectedGroupId !== null ? sessionsForGroup(sessions, selectedGroupId) : sessions
-  }, [sessions, view, scopedGroups, selectedGroupId, offerings, selectedLevel, activeProgram])
+    // A session saved for the whole level (no groups yet) stays visible in a group its course covers, so groups can be assigned to it.
+    const covering = new Set(offerings.filter((o) => selectedGroup !== null && offeringCoversGroup(o, selectedGroup)).map((o) => o.id))
+    return selectedGroup !== null ? sessions.filter((x) => (x.groups.length === 0 ? covering.has(x.offeringId) : x.groups.some((g) => g.groupId === selectedGroup.id))) : []
+  }, [sessions, view, scopedGroups, selectedGroup, offerings, selectedLevel, activeProgram])
 
   // ── Unscheduled cards ────────────────────────────────────────────────────
   // Re-derived whenever sessions change so the panel updates immediately after
   // a session is placed, moved, or removed — no manual state needed.
   const unscheduledItems = useMemo(() => {
     if (!term) return []
-    const built = view === 'level'
-      ? (selectedLevel === null ? [] : buildLevelItems(offerings, sessions, scopedGroups, selectedLevel, activeProgram, term.maxPeriodsPerSession))
-      : selectedGroup ? buildGroupItems(offerings, sessions, selectedGroup, term.maxPeriodsPerSession) : []
+    let built: UnscheduledItem[] = []
+    if (view === 'level') {
+      built = buildLevelItems(offerings, sessions, scopedGroups, selectedLevel, activeProgram, term.maxPeriodsPerSession, lectureSplits)
+    } else if (selectedGroup) {
+      // The group's lectures come first. They are shared (one session serves every group that attends), so each card is
+      // pre-filled with all the groups still waiting for it and can be narrowed in its details, exactly as in the level plan.
+      const lectures = buildLevelItems(offerings, sessions, levelGroups, selectedLevel, activeProgram, term.maxPeriodsPerSession, lectureSplits)
+        // A lecture of a split plan belongs to the groups of its batch: another batch's lecture is not this group's card.
+        .filter((i) => { const o = offerings.find((x) => x.id === i.offeringId); return !!o && offeringCoversGroup(o, selectedGroup) && (!i.batch || i.groups.some((g) => g.id === selectedGroup.id)) })
+      built = [...lectures, ...buildGroupItems(offerings, sessions, selectedGroup, term.maxPeriodsPerSession)]
+    }
     return built.map((i) => withStaffChoice(i, offerings.find((o) => o.id === i.offeringId), cardStaff[i.key]))
-  }, [offerings, sessions, term, view, scopedGroups, selectedGroup, selectedLevel, activeProgram, cardStaff])
-  const pendingLectures = view === 'group' && selectedGroup ? countPendingLectures(offerings, sessions, selectedGroup) : 0
+  }, [offerings, sessions, term, view, scopedGroups, levelGroups, selectedGroup, selectedLevel, activeProgram, cardStaff, lectureSplits])
   // Why a group's list can be empty: no course reaches it through an audience (setup missing), or everything is scheduled.
   const coursesForGroup = view === 'group' && selectedGroup ? offerings.filter((o) => offeringCoversGroup(o, selectedGroup)).length : 0
 
   // ── Event handlers ────────────────────────────────────────────────────────
 
   function handleUcardDragStart(item: UnscheduledItem) {
+    dropAccepted.current = false
     setDraggingItem(item)
     // Build a minimal composition so the grid can show availability colours
     const offering = offerings.find((o) => o.id === item.offeringId)
@@ -407,6 +459,7 @@ export default function WorkspacePageV2() {
       periodCount: item.periodCount,
       groups: item.groups.map((g) => ({ groupId: g.id, participation: 'Whole' as const, partStudentCount: null })),
       offeringStaffIds: item.staffIds,
+      lectureBatchId: item.batch?.batchId ?? null,
     }
     setComposition(comp)
   }
@@ -422,21 +475,32 @@ export default function WorkspacePageV2() {
       periodCount: item.periodCount,
       groups: item.groups.map((g) => ({ groupId: g.id, participation: 'Whole' as const, partStudentCount: null })),
       offeringStaffIds: item.staffIds,
+      lectureBatchId: item.batch?.batchId ?? null,
     })
     setOpenCardKey(null)
   }
 
+  /**
+   * The drag of a card ended. After an accepted drop the placement dialog is on its way, so the composition stays (the dialog
+   * needs it). Otherwise the drag is cancelled: composition, coloured periods, preview and dragging state all go, nothing was
+   * saved and no request was made, so the next drag starts from a clean page.
+   */
   function handleUcardDragEnd() {
-    setDraggingItem(null)
-    // Keep composition so slot colours remain until a drop or cancel
+    if (dropAccepted.current) setDraggingItem(null)
+    else handlePlacementCancel()
+    dropAccepted.current = false
   }
 
   function handleChipDragStart(session: Session) {
+    dropAccepted.current = false
     setMovingSession(session)
   }
 
+  /** Same for a session being moved: an accepted drop leaves the move to its dialog; anything else drops it, and the session stays where it was. */
   function handleChipDragEnd() {
-    setMovingSession(null)
+    if (dropAccepted.current) setMovingSession(null)
+    else handlePlacementCancel()
+    dropAccepted.current = false
   }
 
   function handleCellDrop(
@@ -445,6 +509,7 @@ export default function WorkspacePageV2() {
     source: 'ucard' | 'chip',
     sessionId?: number,
   ) {
+    dropAccepted.current = true   // only a period that allows the drop ever reaches here (see TimetableGridV2.onDragOver)
     if (source === 'chip' && sessionId !== undefined) {
       // Moving an existing session
       const s = sessions.find((x) => x.id === sessionId)
@@ -495,7 +560,12 @@ export default function WorkspacePageV2() {
     setDetailSession(null)
   }
 
-  function handlePlacementDone() {
+  function handlePlacementDone(placedGroupIds: number[] = []) {
+    // Lecture Splitting: a lecture of the course may not include the group whose timetable is open, so say where the new session went.
+    if (selectedGroup && composition?.lectureBatchId && placedGroupIds.length > 0 && !placedGroupIds.includes(selectedGroup.id)) {
+      const names = placedGroupIds.map((id) => groupShortName(allGroups.find((g) => g.id === id)?.name ?? `#${id}`)).join(', ')
+      toast.success(`Lecture scheduled for ${names}. It is not on ${selectedGroup.displayName}'s timetable; choose one of those groups in the Group filter to see it.`)
+    }
     setPlacementSlot(null)
     setComposition(null)
     setMovingSession(null)
@@ -519,7 +589,7 @@ export default function WorkspacePageV2() {
   // Escape also leaves move/placement mode when no dialog is open (inside a dialog, its own Escape handler closes it and
   // ends up in the same handler above).
   const placementPending = !!(movingSession || composition || draggingItem)
-  const dialogOpen = !!(placementSlot || detailSession || openCardKey || importing || clearConfirm || addGroup.open)
+  const dialogOpen = !!(placementSlot || detailSession || openCardKey || clearConfirm || addGroup.open || splitOpen)
   useEffect(() => {
     if (!placementPending || dialogOpen) return
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') handlePlacementCancel() }
@@ -555,6 +625,61 @@ export default function WorkspacePageV2() {
   const roomTba = visibleSessions.filter(isRoomTba).length
   const total = visibleSessions.length
 
+  // ── Export (R-EXP-01): the timetable on screen, as a PDF or Word file ─────
+  const [exporting, setExporting] = useState<ExportFormat | null>(null)
+
+  // ── Header out of the way: hides the tabs, header and status strip so the grid gets the whole height. Remembered per browser. ──
+  const [compact, setCompact] = useState(() => { try { return localStorage.getItem('tt.compactHeader') === '1' } catch { return false } })
+  const [chromeMoving, setChromeMoving] = useState(false)
+  const toggleCompact = () => {
+    const next = !compact
+    try { localStorage.setItem('tt.compactHeader', next ? '1' : '0') } catch { /* not remembered */ }
+    setChromeMoving(true)
+    window.setTimeout(() => setChromeMoving(false), 360)
+    setCompact(next)
+  }
+  // What is on screen, in words: used by the export title and by the one-line summary shown while the header is hidden.
+  const scopeLabel = [activeTab?.name, selectedLevel !== undefined ? `Level ${selectedLevel}` : null, selectedGroup ? `Group ${selectedGroup.name}` : null].filter(Boolean).join(' · ')
+
+  // ── Narrowing the "To schedule" list: by kind of session and by a search. Only what is shown changes. ──
+  const [cardType, setCardType] = useState<TypeFilter>('all')
+  const [cardQuery, setCardQuery] = useState('')
+  const regularItems = unscheduledItems.filter((i) => !(i.batch && i.isExtraSlot))
+  const extraItems = unscheduledItems.filter((i) => i.batch && i.isExtraSlot)
+  const typeCounts = countByType(regularItems)
+  const filtering = cardType !== 'all' || cardQuery.trim() !== ''
+  const shownItems = filterCards(regularItems, { type: cardType, query: cardQuery })
+  const shownExtras = filterCards(extraItems, { type: cardType, query: cardQuery })
+  async function doExport(format: ExportFormat) {
+    if (!term || exporting) return
+    setExporting(format)
+    try {
+      const name = await exportTimetable({ format, termLabel: term.label, viewLabel: scopeLabel, sessions: visibleSessions, showGroups: view === 'level' })
+      toast.success(`Saved ${name}`)
+    } catch (e) {
+      toast.error(e instanceof Error ? `Could not export the timetable: ${e.message}` : 'Could not export the timetable.')
+    } finally {
+      setExporting(null)
+    }
+  }
+
+  // Level and Group dropdown options. Groups come from the selected program and level only; a Level 3-4 group is listed
+  // under its Department (and shows its Specialization), Level 1-2 groups have none.
+  const levelOptions: FilterOption<number>[] = availableLevels.map((l) => ({ value: l, label: `Level ${l}` }))
+  const groupOptions: FilterOption<number>[] = levelGroups.map((g) => ({
+    value: g.id,
+    label: groupChipLabel(g.displayName),
+    hint: g.specializationName && g.specializationName !== g.name ? g.specializationName : undefined,
+    section: g.sectionName ?? undefined,
+  }))
+
+  // Lecture Splitting: the plans of this program and level that no longer fit their groups, and the courses that can be split here.
+  const plansHere = lectureSplits.filter((p) => p.programId === activeProgram && p.level === selectedLevel)
+  const attentionPlans = plansHere.filter((p) => p.status === 'NeedsAttention')
+  const splitCourses = offerings
+    .filter((o) => activeProgram !== null && offeringAtLevel(o, selectedLevel, activeProgram))
+    .map((o) => ({ offeringId: o.id, courseCode: o.courseCode, courseName: o.courseName }))
+
   // ── No term state ─────────────────────────────────────────────────────────
   if (!term || !year) {
     return (
@@ -576,10 +701,42 @@ export default function WorkspacePageV2() {
   const isDraggingUcard = !!draggingItem
 
   return (
-    <div className="tt-page">
+    <div className={`tt-page ${compact ? 'is-compact' : ''}`}>
+      {/* The header blocks live in one container so hiding them can slide instead of jump. */}
+      <div className={`tt-chrome ${compact ? 'is-closed' : ''} ${chromeMoving ? 'is-moving' : ''}`}>
+        <div className="tt-chrome-inner">
+      {/* ── Program tabs (like sheets in a workbook) ──────────────────────── */}
+      <nav className="tt-tabs" role="tablist" aria-label="Program" ref={tabsNav}>
+        {tabs.map((t) => (
+          <button
+            key={t.id}
+            role="tab"
+            id={`tt-tab-${t.id}`}
+            aria-selected={t.id === activeProgram}
+            tabIndex={t.id === activeProgram ? 0 : -1}
+            className={`tt-tab ${t.id === activeProgram ? 'on' : ''}`}
+            title={t.name}
+            onClick={() => switchProgram(t.id)}
+            onKeyDown={(e) => {
+              const i = tabs.findIndex((x) => x.id === t.id)
+              const to = e.key === 'ArrowRight' ? tabs[(i + 1) % tabs.length] : e.key === 'ArrowLeft' ? tabs[(i - 1 + tabs.length) % tabs.length] : null
+              if (!to) return
+              e.preventDefault()
+              switchProgram(to.id)
+              requestAnimationFrame(() => document.getElementById(`tt-tab-${to.id}`)?.focus())
+            }}
+          >
+            <GraduationCap size={14} aria-hidden="true" />
+            <span className="tt-tab-label">{t.label}</span>
+            {t.label !== t.name && <span className="tt-tab-full">{t.name}</span>}
+          </button>
+        ))}
+        {tabMark && <span className="tt-tab-ind" aria-hidden="true" style={{ transform: `translateX(${tabMark.x}px)`, width: tabMark.w }} />}
+      </nav>
+
       {/* ── Top bar ──────────────────────────────────────────────────────── */}
       <header className="tt-topbar">
-        {/* Row 1 — where you are and how you are looking at it */}
+        {/* Row 1 — where you are, and the term-wide action */}
         <div className="tt-topbar-row">
           <div className="tt-title">
             <span className="tt-title-icon" aria-hidden="true"><CalendarDays size={17} /></span>
@@ -587,109 +744,30 @@ export default function WorkspacePageV2() {
             <span className="tt-term-pill" title="Academic term">{term.label}</span>
           </div>
 
-          <div className="tt-viewswitch" role="radiogroup" aria-label="Timetable view">
-            <button
-              role="radio" aria-label="Level timetable" aria-checked={view === 'level'} className={view === 'level' ? 'on' : ''}
-              onClick={() => update({ view: null })}
-              title="Shared lectures for a whole level, each shown once"
-            >
-              <Layers size={14} /> <span className="tt-vl-full">Level timetable</span><span className="tt-vl-short" aria-hidden="true">Level</span>
-            </button>
-            <button
-              role="radio" aria-label="Group timetable" aria-checked={view === 'group'} className={view === 'group' ? 'on' : ''}
-              onClick={() => update({ view: 'group' })}
-              title="One group: its tutorials and labs, plus the shared lectures it attends"
-            >
-              <Users size={14} /> <span className="tt-vl-full">Group timetable</span><span className="tt-vl-short" aria-hidden="true">Group</span>
-            </button>
-          </div>
-
-          <span
-            className="tt-help"
-            tabIndex={0}
-            role="img"
-            aria-label="About this view"
-            title={view === 'level'
-              ? 'Level timetable: a level without groups is one cohort, so lectures, tutorials and labs are placed for the whole level audience. Once groups exist, lectures stay here (one session however many groups attend it) and tutorials and labs move to each group. Groups can always be assigned later.'
-              : "Group timetable: this group's own tutorials and labs, plus the shared lectures it attends. Editing a shared lecture changes it for every group attending it."}
-          >
-            <Info size={15} />
-          </span>
-        </div>
-
-        {/* Row 2 — what is shown (left) and the less frequent actions (right) */}
-        <div className="tt-topbar-row tt-topbar-sub">
-          <div className="tt-topbar-selectors">
-            <div className="tt-field">
-              <label htmlFor="tt-level-select"><Layers size={13} /> Level</label>
-              <select
-                id="tt-level-select"
-                className="tt-select"
-                value={selectedLevel ?? ''}
-                onChange={(e) => {
-                  update({ level: Number(e.target.value), group: null })
-                }}
-              >
-                {availableLevels.map((l) => (
-                  <option key={l} value={l}>
-                    Level {l}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Level view: optional program filter */}
-            {view === 'level' && levelPrograms.length > 1 && (
-              <div className="tt-field">
-                <label htmlFor="tt-program-select"><GraduationCap size={13} /> Program</label>
-                <select
-                  id="tt-program-select"
-                  className="tt-select"
-                  value={activeProgram ?? ''}
-                  onChange={(e) => update({ program: e.target.value ? Number(e.target.value) : null })}
-                >
-                  <option value="">All programs</option>
-                  {levelPrograms.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                </select>
-              </div>
-            )}
-
-            {/* Group selector — group view only. The level is already chosen above, so only the questions that remain are asked:
-                program (when several share the level), department, optional specialization, then the group. */}
-            {view === 'group' && levelGroups.length > 1 && (
-              <AudiencePopover
-                data={{ programs, sections, groups: allGroups }}
-                context={{ lockedLevel: selectedLevel }}
-                current={selectedGroup}
-                onPick={(g) => update({ group: g.id })}
-              />
-            )}
-            {view === 'group' && levelGroups.length === 1 && selectedGroup && (
-              <span className="badge badge-accent">{selectedGroup.displayName}</span>
-            )}
-
-            {selectedLevel !== null && (
-              <span className="tt-addgroup-wrap">
-                <AddGroupButton
-                  ctl={addGroup}
-                  label={`Add the next group to Level ${selectedLevel} of ${year?.label ?? 'this year'}, without leaving the timetable`}
-                />
-                <AddGroupPopover ctl={addGroup} year={year?.label ?? ''} level={selectedLevel} />
-              </span>
-            )}
-          </div>
-
           <div className="tt-topbar-spacer" />
 
           <div className="tt-topbar-actions" aria-label="Timetable actions">
             <button
-              id="tt-import-btn"
+              type="button"
+              id="tt-export-pdf"
               className="tt-action"
-              aria-label="Import existing timetable"
-              onClick={() => setImporting(true)}
-              title="Import an existing timetable from a PDF"
+              aria-label="Export timetable as PDF"
+              disabled={visibleSessions.length === 0 || exporting !== null}
+              onClick={() => void doExport('pdf')}
+              title={visibleSessions.length === 0 ? 'Nothing to export yet' : 'Download the timetable on screen as a PDF'}
             >
-              <FileUp size={14} /> <span>Import existing timetable</span>
+              <FileDown size={14} /> <span>{exporting === 'pdf' ? 'Exporting…' : 'PDF'}</span>
+            </button>
+            <button
+              type="button"
+              id="tt-export-word"
+              className="tt-action"
+              aria-label="Export timetable as Word"
+              disabled={visibleSessions.length === 0 || exporting !== null}
+              onClick={() => void doExport('docx')}
+              title={visibleSessions.length === 0 ? 'Nothing to export yet' : 'Download the timetable on screen as a Word document'}
+            >
+              <FileText size={14} /> <span>{exporting === 'docx' ? 'Exporting…' : 'Word'}</span>
             </button>
             <button
               id="tt-clear-btn"
@@ -697,11 +775,59 @@ export default function WorkspacePageV2() {
               aria-label="Clear timetable"
               disabled={sessions.length === 0}
               onClick={() => setClearConfirm(true)}
-              title={sessions.length === 0 ? 'No sessions to clear' : 'Remove all sessions from this timetable'}
+              title={sessions.length === 0 ? 'No sessions to clear' : 'Remove all sessions of this term, in every program'}
             >
               <Trash2 size={14} /> <span>Clear timetable</span>
             </button>
           </div>
+        </div>
+
+        {/* Row 2 — what is shown: one filter bar (Level | Group) and Add group beside it */}
+        <div className="tt-topbar-row tt-topbar-sub">
+          <div className="tt-filterbar" role="group" aria-label="Timetable filters">
+            <FilterSelect
+              id="tt-level-select"
+              label="Level"
+              showLabel={false}
+              icon={<Layers size={15} />}
+              value={selectedLevel}
+              options={levelOptions}
+              onChange={changeLevel}
+            />
+            <span className="tt-filter-divider" aria-hidden="true" />
+            {levelGroups.length > 0 ? (
+              <FilterSelect
+                id="tt-group-select"
+                label="Group"
+                icon={<Users size={15} />}
+                value={selectedGroup?.id ?? null}
+                options={groupOptions}
+                onChange={(id) => update({ group: id })}
+              />
+            ) : (
+              <span className="tt-filter-note">{tabsReady ? `No groups in ${activeTab?.name ?? 'this program'} at Level ${selectedLevel}` : 'Loading…'}</span>
+            )}
+          </div>
+
+          <button
+            type="button"
+            id="tt-split-btn"
+            className="tt-addgroup tt-split-btn"
+            disabled={activeProgram === null || !term}
+            onClick={() => setSplitOpen({ offeringId: null })}
+            title={`Divide a course's lecture audience into separate lectures for ${activeTab?.name ?? 'this program'}, Level ${selectedLevel}, and schedule each one on its own`}
+          >
+            <Scissors size={14} aria-hidden="true" /> Lecture Splitting
+            {attentionPlans.length > 0 && <span className="tt-split-badge" title={`${attentionPlans.length} lecture split${attentionPlans.length === 1 ? '' : 's'} need attention`}>{attentionPlans.length}</span>}
+          </button>
+
+          <span className="tt-addgroup-wrap">
+            <AddGroupButton
+              ctl={addGroup}
+              label={`Add the next group to Level ${selectedLevel} of ${year?.label ?? 'this year'}, without leaving the timetable`}
+            />
+            <AddGroupPopover ctl={addGroup} year={year?.label ?? ''} level={selectedLevel} />
+          </span>
         </div>
       </header>
 
@@ -709,14 +835,10 @@ export default function WorkspacePageV2() {
         <div className="tt-banner" role="status">
           <Info size={14} />
           <span>
-            {view === 'level'
-              ? <><strong>No groups in {year?.label} yet.</strong> Each level is scheduled as one cohort for now: lectures, tutorials and labs all work. Add groups under </>
-              : <><strong>No groups in {year?.label} yet.</strong> This view needs groups; schedule each level as one cohort in the <button className="linklike" onClick={() => update({ view: null })}>Level timetable</button> and add groups under </>}
+            <strong>No groups in {year?.label} yet.</strong> Each level is scheduled as one cohort for now: lectures, tutorials and labs all work. Add groups under{' '}
             <Link to="/structure" style={{ color: 'var(--accent)' }}>Academic structure</Link>.
           </span>
-          {selectedLevel !== null && (
-            <button className="btn btn-sm" disabled={addGroup.disabled || addGroup.pending} onClick={addGroup.run}><Plus size={13} /> Add group</button>
-          )}
+          <button className="btn btn-sm" disabled={addGroup.disabled || addGroup.pending} onClick={addGroup.run}><Plus size={13} /> Add group</button>
           <button className="icon-btn" aria-label="Dismiss" title="Dismiss" onClick={dismissNoGroups}><X size={14} /></button>
         </div>
       )}
@@ -726,8 +848,8 @@ export default function WorkspacePageV2() {
         <span className="tt-statusbar-stat">
           <strong>{total}</strong> session{total !== 1 ? 's' : ''}
           {view === 'group' && selectedGroup && <span className="faint"> · {selectedGroup.displayName}</span>}
-          {view === 'level' && selectedLevel !== null && (
-            <span className="faint"> · lectures at Level {selectedLevel}{activeProgram !== null ? ` · ${levelPrograms.find((p) => p.id === activeProgram)?.name}` : ''}</span>
+          {view === 'level' && (
+            <span className="faint"> · whole Level {selectedLevel}{activeTab ? ` · ${activeTab.name}` : ''}</span>
           )}
         </span>
         {flagged > 0 && (
@@ -757,6 +879,9 @@ export default function WorkspacePageV2() {
         {timetable.isLoading && <span className="faint">Loading…</span>}
       </div>
 
+        </div>
+      </div>
+
       {/* ── Body ─────────────────────────────────────────────────────────── */}
       <div className="tt-body">
         {/* ── Left: unscheduled panel ───────────────────────────────────── */}
@@ -764,25 +889,62 @@ export default function WorkspacePageV2() {
           <div className="tt-sidebar-head">
             <div className="tt-sidebar-head-row">
               <span className="tt-sidebar-title">
-                {view === 'level' ? 'To schedule' : 'Tutorials & labs to schedule'}
-                {unscheduledItems.length > 0 && (
-                  <span className="tt-sidebar-count">{unscheduledItems.length}</span>
+                To schedule
+                {regularItems.length > 0 && (
+                  <span className="tt-sidebar-count">{filtering ? `${shownItems.length} of ${regularItems.length}` : regularItems.length}</span>
                 )}
               </span>
             </div>
             <p className="faint" style={{ fontSize: 11 }}>
               Drag a card onto the timetable to schedule it.
             </p>
-          </div>
-
-          <div className="tt-sidebar-body">
-            {view === 'group' && !selectedGroup && (
-              <div className="tt-sidebar-empty">
-                <Users size={28} />
-                <span>{noGroups ? `No groups in ${year?.label} yet. Schedule each level as one cohort in the Level timetable.` : 'Select a level and group to see unscheduled sessions.'}</span>
+            {unscheduledItems.length > 0 && (
+              <div className="tt-cardfilter">
+                <div className="tt-cardfilter-types" role="group" aria-label="Show">
+                  {(['all', 'Lecture', 'Tutorial', 'Lab'] as const).map((t) => (
+                    <button
+                      key={t} type="button" className={`tt-cardfilter-type ${cardType === t ? 'is-on' : ''}`} aria-pressed={cardType === t}
+                      onClick={() => setCardType(t)}
+                    >
+                      {TYPE_FILTER_LABEL[t]} <span className="tt-cardfilter-n">{typeCounts[t]}</span>
+                    </button>
+                  ))}
+                </div>
+                <label className="tt-cardfilter-search">
+                  <Search size={13} aria-hidden="true" />
+                  <input
+                    type="search" value={cardQuery} placeholder="Search course, teacher or group…" aria-label="Search the cards to schedule"
+                    onChange={(e) => setCardQuery(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Escape' && cardQuery) { e.stopPropagation(); setCardQuery('') } }}
+                  />
+                  {cardQuery && <button type="button" className="tt-cardfilter-clear" aria-label="Clear the search" onClick={() => setCardQuery('')}><X size={12} /></button>}
+                </label>
               </div>
             )}
-            {(view === 'level' || selectedGroup) && unscheduledItems.length === 0 && (
+          </div>
+
+          <div className="tt-sidebar-body tt-fade" key={selectionKey}>
+            {attentionPlans.length > 0 && (
+              <div className="tt-split-notices" role="status">
+                {attentionPlans.map((p) => {
+                  const o = offerings.find((x) => x.id === p.offeringId)
+                  const nameOf = (id: number) => groupShortName(allGroups.find((g) => g.id === id)?.name ?? `#${id}`)
+                  return (
+                    <div key={p.planId} className="tt-split-notice">
+                      <TriangleAlert size={14} aria-hidden="true" />
+                      <div>
+                        <strong>{o?.courseCode ?? 'A course'}: lecture split needs attention.</strong>{' '}
+                        {p.unassignedGroupIds.length > 0 && <>Not in any lecture: {p.unassignedGroupIds.map(nameOf).join(', ')}. </>}
+                        {p.ineligibleGroupIds.length > 0 && <>No longer eligible: {p.ineligibleGroupIds.map(nameOf).join(', ')}. </>}
+                        <br />
+                        <button className="btn btn-sm" onClick={() => setSplitOpen({ offeringId: p.offeringId })}><Scissors size={12} /> Edit the distribution</button>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+            {unscheduledItems.length === 0 && (
               <div className="tt-sidebar-empty">
                 <CalendarDays size={28} />
                 <span>
@@ -790,7 +952,7 @@ export default function WorkspacePageV2() {
                     ? 'Every lecture at this level is scheduled, or no course is offered at this level yet.'
                     : coursesForGroup === 0
                     ? 'No course is offered to this group yet. Tutorials and labs come from each course’s audience.'
-                    : 'All tutorials and labs for this group are scheduled.'}
+                    : 'Everything for this group is scheduled.'}
                 </span>
                 {(view === 'level' || coursesForGroup === 0) && (
                   <Link to="/courses" className="small" style={{ color: 'var(--accent)' }}>
@@ -799,27 +961,43 @@ export default function WorkspacePageV2() {
                 )}
               </div>
             )}
-            {pendingLectures > 0 && (
-              <div className="tt-lecture-hint">
-                <Layers size={14} />
-                <span>
-                  {pendingLectures} lecture{pendingLectures !== 1 ? 's' : ''} for this group {pendingLectures !== 1 ? 'are' : 'is'} not scheduled yet. Lectures are
-                  planned in the Level timetable.
-                </span>
-                <button className="btn btn-sm" onClick={() => update({ view: null })}>Open Level timetable</button>
+            {filtering && unscheduledItems.length > 0 && shownItems.length === 0 && shownExtras.length === 0 && (
+              <div className="tt-sidebar-empty">
+                <Search size={26} />
+                <span>Nothing matches{cardQuery.trim() ? ` “${cardQuery.trim()}”` : ''}{cardType !== 'all' ? ` in ${TYPE_FILTER_LABEL[cardType]}s` : ''}.</span>
+                <button type="button" className="btn btn-sm" onClick={() => { setCardType('all'); setCardQuery('') }}>Show everything</button>
               </div>
             )}
-            {unscheduledItems.map((item) => (
+            {shownItems.map((item) => (
               <UnscheduledCard
                 key={item.key}
                 item={item}
                 isDragging={draggingItem?.key === item.key}
-                hideGroups={view === 'group'}
+                hideGroups={view === 'group' && item.type !== 'Lecture'}
                 onDragStart={handleUcardDragStart}
                 onDragEnd={handleUcardDragEnd}
                 onClick={(item) => setOpenCardKey(item.key)}   // look and edit only: placing is the separate "Schedule" button
               />
             ))}
+            {/* A lecture that is already scheduled can meet again in the week: its additional-slot cards wait here, out of the way. */}
+            {shownExtras.length > 0 && (
+              <details className="tt-extras">
+                <summary>Additional weekly slots ({shownExtras.length})</summary>
+                <div className="tt-extras-list">
+                  {shownExtras.map((item) => (
+                    <UnscheduledCard
+                      key={item.key}
+                      item={item}
+                      isDragging={draggingItem?.key === item.key}
+                      hideGroups={false}
+                      onDragStart={handleUcardDragStart}
+                      onDragEnd={handleUcardDragEnd}
+                      onClick={(item) => setOpenCardKey(item.key)}
+                    />
+                  ))}
+                </div>
+              </details>
+            )}
           </div>
         </aside>
 
@@ -828,6 +1006,19 @@ export default function WorkspacePageV2() {
           {/* Status strip: always present at a fixed height so the grid never moves when a drag starts (a bar that
               appeared on dragstart used to push every cell ~70px down from under the pointer). */}
           <div className={`tt-hint-bar ${showHint && !placementSlot ? 'active' : 'idle'}`}>
+            <button
+              type="button" id="tt-compact-btn" className={`tt-compact-btn ${compact ? 'is-closed' : ''}`} aria-pressed={compact} onClick={toggleCompact}
+              aria-label={compact ? 'Show the header' : 'Hide the header to give the timetable more room'}
+              title={compact ? 'Show the tabs, filters and actions again' : 'Hide the tabs, filters and actions: more room for the timetable'}
+            >
+              <ChevronsUp size={15} aria-hidden="true" />
+            </button>
+            {compact && (
+              <span className="tt-compact-summary" title={scopeLabel}>
+                <strong>{scopeLabel || 'Timetable'}</strong> · {total} session{total !== 1 ? 's' : ''}
+                {flagged > 0 && <> · <em>{flagged} need attention</em></>}
+              </span>
+            )}
             <CalendarDays size={15} />
             <span>
               {showHint && !placementSlot
@@ -839,18 +1030,10 @@ export default function WorkspacePageV2() {
                       : `Green periods are free for this session. Drag or click a green cell.`}
                     {week.isFetching && ' Checking…'}
                   </>
-                : 'Drag a card onto a period to schedule it, or drag a session to move it.'}
+                : compact ? '' : 'Drag a card to a period to schedule it, or drag a session to move it.'}
             </span>
-            {showHint && !placementSlot && (
-              <button className="icon-btn" style={{ marginLeft: 'auto' }} onClick={handlePlacementCancel} title="Cancel">
-                <X size={14} />
-              </button>
-            )}
-          </div>
-
-          {/* Availability legend: always shown (fixed height, see above) */}
-          {(
-            <div className="tt-legend">
+            {/* Availability legend: always shown, on the same row as the hint */}
+            <div className="tt-legend tt-legend-inline">
               <span className="tt-legend-item">
                 <span className="tt-legend-swatch" style={{ background: 'var(--ok-soft)', color: 'var(--ok)' }} />
                 Free
@@ -871,10 +1054,16 @@ export default function WorkspacePageV2() {
                 Conflict
               </span>
             </div>
-          )}
+            {showHint && !placementSlot && (
+              <button className="icon-btn" onClick={handlePlacementCancel} title="Cancel">
+                <X size={14} />
+              </button>
+            )}
+          </div>
 
           {/* Timetable grid */}
           <div className="tt-grid-wrap">
+            <div className="tt-fade" key={selectionKey}>
             {timetable.isLoading ? (
               <Spinner label="Loading timetable…" />
             ) : (
@@ -884,6 +1073,7 @@ export default function WorkspacePageV2() {
                 preview={activeComposition ? { label: `${offerings.find((o) => o.id === activeComposition.offeringId)?.courseCode ?? ''} · ${activeComposition.type}` } : null}
                 periodCount={activeComposition?.periodCount ?? 1}
                 draggingSessionId={movingSession?.id ?? null}
+                selectedSessionId={detailSession?.id ?? null}
                 onCellDrop={handleCellDrop}
                 onChipDragStart={handleChipDragStart}
                 onChipDragEnd={handleChipDragEnd}
@@ -891,6 +1081,7 @@ export default function WorkspacePageV2() {
                 onCellRejected={(text) => toast.error(text)}
               />
             )}
+            </div>
           </div>
         </main>
       </div>
@@ -903,6 +1094,7 @@ export default function WorkspacePageV2() {
           slot={placementSlot}
           groups={allGroups}
           offerings={offerings}
+          plans={lectureSplits}
           onClose={handlePlacementCancel}
           onDone={handlePlacementDone}
         />
@@ -949,9 +1141,18 @@ export default function WorkspacePageV2() {
         />
       )}
 
-      {/* ── Import dialog ─────────────────────────────────────────────── */}
-      {importing && (
-        <ImportTimetableDialog termId={term.id} termLabel={term.label} onClose={() => setImporting(false)} />
+      {splitOpen && activeProgram !== null && (
+        <LectureSplitDialog
+          termId={term.id}
+          termLabel={term.label}
+          programId={activeProgram}
+          programName={activeTab?.name ?? 'This program'}
+          level={selectedLevel}
+          courses={splitCourses}
+          plans={lectureSplits}
+          initialOfferingId={splitOpen.offeringId}
+          onClose={() => setSplitOpen(null)}
+        />
       )}
 
       {/* ── Clear timetable confirmation ───────────────────────────────── */}
@@ -962,6 +1163,10 @@ export default function WorkspacePageV2() {
               This will permanently remove{' '}
               <strong>{sessions.length} session{sessions.length !== 1 ? 's' : ''}</strong> from{' '}
               <strong>{term.label}</strong>.
+            </p>
+            <p style={{ fontSize: 13, lineHeight: 1.5 }}>
+              It clears the timetable of <strong>every program{tabs.length > 1 ? ` (${tabs.map((t) => t.label).join(' and ')})` : ''}</strong>,
+              not only the {activeTab?.label ?? 'selected'} tab you are looking at.
             </p>
             <p style={{ fontSize: 13, color: 'var(--text-faint)' }}>
               Offerings, groups, staff assignments, and rooms are not affected — only the scheduled sessions are deleted.
@@ -997,6 +1202,7 @@ function PlacementPopup({
   slot,
   groups,
   offerings,
+  plans,
   onClose,
   onDone,
 }: {
@@ -1005,8 +1211,9 @@ function PlacementPopup({
   slot: { day: TeachingDay; startPeriod: number }
   groups: Group[]
   offerings: Offering[]
+  plans: LectureSplitSummary[]
   onClose: () => void
-  onDone: () => void
+  onDone: (placedGroupIds: number[]) => void
 }) {
   const client = useQueryClient()
   const [room, setRoom] = useState(() => roomChoiceFrom(composition.current))
@@ -1016,7 +1223,26 @@ function PlacementPopup({
   const [saveError, setSaveError] = useState<unknown>(null)
   const [rejected, setRejected] = useState<SchedulingIssue[]>([])
 
-  const draft = toDraft(composition, slot, roomId, staffIds, roomStatusOf(room))
+  // Lecture Splitting: a NEW session of a lecture starts with that lecture's planned groups; the scheduler may adjust who actually
+  // attends here (the plan stays as it is, and the difference is shown). The server re-checks every group.
+  const lecturePlan = composition.lectureBatchId && !composition.sessionId ? plans.find((p) => p.batches.some((b) => b.id === composition.lectureBatchId)) : undefined
+  const lectureBatch = lecturePlan?.batches.find((b) => b.id === composition.lectureBatchId)
+  const [actualGroupIds, setActualGroupIds] = useState<number[]>(() => composition.groups.map((g) => g.groupId))
+  const lectureOffering = offerings.find((o) => o.id === composition.offeringId)
+  const lectureChoices = useMemo(
+    () => (lecturePlan && lectureOffering
+      ? orderGroups(groups.filter((g) => !g.isArchived && g.programId === lecturePlan.programId && g.level === lecturePlan.level && offeringCoversGroup(lectureOffering, g)))
+      : []),
+    [lecturePlan, lectureOffering, groups],
+  )
+  const plannedSet = new Set(lectureBatch?.groupIds ?? [])
+  const addedGroups = actualGroupIds.filter((id) => !plannedSet.has(id))
+  const missingGroups = (lectureBatch?.groupIds ?? []).filter((id) => !actualGroupIds.includes(id))
+  const effectiveComposition: Composition = lectureBatch
+    ? { ...composition, groups: actualGroupIds.map((groupId) => ({ groupId, participation: 'Whole' as const, partStudentCount: null })) }
+    : composition
+
+  const draft = toDraft(effectiveComposition, slot, roomId, staffIds, roomStatusOf(room))
   const check = useQuery({
     queryKey: ['check', termId, composition.sessionId ?? null, draft],
     queryFn: () => schedulingApi.check(termId, draft, composition.sessionId),
@@ -1031,9 +1257,10 @@ function PlacementPopup({
     !!check.data &&
     check.data.isAllowed &&
     roomReady(room, composition.isOnline, chosenRoomFree) &&
-    !check.isFetching
+    !check.isFetching &&
+    (!lectureBatch || actualGroupIds.length > 0)
 
-  const groupNames = composition.groups
+  const groupNames = effectiveComposition.groups
     .map((g) => {
       const name = groups.find((x) => x.id === g.groupId)?.displayName ?? `Group #${g.groupId}`
       return g.participation === 'Part' ? `${name} (part)` : name
@@ -1054,7 +1281,7 @@ function PlacementPopup({
         client.invalidateQueries({ queryKey: ['week', termId] }),
         client.invalidateQueries({ queryKey: ['check', termId] }),
       ])
-      onDone()
+      onDone(draft.groups.map((g) => g.groupId))
     } catch (error) {
       if (error instanceof ApiError && error.issues.length) setRejected(error.issues)
       else setSaveError(error)
@@ -1110,6 +1337,48 @@ function PlacementPopup({
             </div>
           ))}
         </div>
+      )}
+
+      {/* Lecture Splitting: who actually attends this lecture (starts with the planned groups) */}
+      {lectureBatch && lecturePlan && (
+        <section className="stack-sm">
+          <h3 className="row"><Users size={15} /> Groups attending · {lectureBatch.displayLabel}</h3>
+          <span className="faint">
+            Planned for this lecture: <strong>{groupsLabel(lectureChoices.map((g) => ({ id: g.id, name: g.name })), lectureBatch.groupIds)}</strong>.
+            {' '}Adjust only if this session should be attended by different groups; the plan itself stays as it is.
+          </span>
+          <div className="pp-groups" role="group" aria-label="Groups attending this lecture">
+            {lectureChoices.map((g) => {
+              const on = actualGroupIds.includes(g.id)
+              return (
+                <button
+                  key={g.id}
+                  type="button"
+                  className={`pp-group ${on ? 'on' : ''} ${plannedSet.has(g.id) ? 'planned' : ''}`}
+                  aria-pressed={on}
+                  title={`${g.displayName}${plannedSet.has(g.id) ? ' (planned for this lecture)' : ' (planned for another lecture)'}`}
+                  onClick={() => setActualGroupIds((ids) => (ids.includes(g.id) ? ids.filter((x) => x !== g.id) : [...ids, g.id]))}
+                >
+                  {on && <Check size={11} aria-hidden="true" />}{groupShortName(g.name)}
+                </button>
+              )
+            })}
+          </div>
+          {addedGroups.length === 0 && missingGroups.length === 0 ? (
+            <div className="notice notice-info"><Check size={15} /><span>Matches Plan: these are exactly the planned groups.</span></div>
+          ) : (
+            <div className="notice notice-warn">
+              <TriangleAlert size={15} />
+              <span>
+                <strong>Differs from Plan.</strong>
+                {addedGroups.length > 0 && <> Also attending: {addedGroups.map((id) => groupShortName(groups.find((g) => g.id === id)?.name ?? `#${id}`)).join(', ')}.</>}
+                {missingGroups.length > 0 && <> Planned but not attending: {missingGroups.map((id) => groupShortName(groups.find((g) => g.id === id)?.name ?? `#${id}`)).join(', ')}.</>}
+                {' '}The session is still linked to {lectureBatch.displayLabel}.
+              </span>
+            </div>
+          )}
+          {actualGroupIds.length === 0 && <div className="notice notice-bad"><CircleAlert size={15} /><span>A lecture of a split needs at least one group.</span></div>}
+        </section>
       )}
 
       {/* Room selection */}
@@ -1231,6 +1500,7 @@ function PlacementPopup({
                   <span className="faint">
                     {s.isBusy ? 'busy' : !s.isActive ? 'inactive' : roleLabel(s.role)}
                   </span>
+                  <AvailabilityBadge staff={s} compact />
                 </button>
               )
             })}

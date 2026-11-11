@@ -279,6 +279,194 @@ namespace CourseScheduling.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CourseScheduling.Domain.Entities.CourseYearStaffGroup", b =>
+                {
+                    b.Property<int>("CourseYearStaffId")
+                        .HasColumnType("integer")
+                        .HasColumnName("course_year_staff_id");
+
+                    b.Property<int>("GroupId")
+                        .HasColumnType("integer")
+                        .HasColumnName("group_id");
+
+                    b.HasKey("CourseYearStaffId", "GroupId")
+                        .HasName("pk_course_year_staff_groups");
+
+                    b.HasIndex("GroupId")
+                        .HasDatabaseName("ix_course_year_staff_groups_group_id");
+
+                    b.ToTable("course_year_staff_groups", (string)null);
+                });
+
+            modelBuilder.Entity("CourseScheduling.Domain.Entities.InstitutionBranding", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    b.Property<byte[]>("FacultyLogo")
+                        .HasColumnType("bytea")
+                        .HasColumnName("faculty_logo");
+
+                    b.Property<string>("FacultyLogoType")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("faculty_logo_type");
+
+                    b.Property<string>("FacultyName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("faculty_name");
+
+                    b.Property<byte[]>("UniversityLogo")
+                        .HasColumnType("bytea")
+                        .HasColumnName("university_logo");
+
+                    b.Property<string>("UniversityLogoType")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("university_logo_type");
+
+                    b.Property<string>("UniversityName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("university_name");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.HasKey("Id")
+                        .HasName("pk_institution_branding");
+
+                    b.ToTable("institution_branding", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_institution_branding_single_row", "id = 1");
+                        });
+                });
+
+            modelBuilder.Entity("CourseScheduling.Domain.Entities.LectureBatch", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Label")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("label");
+
+                    b.Property<int>("PlanId")
+                        .HasColumnType("integer")
+                        .HasColumnName("plan_id");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer")
+                        .HasColumnName("position");
+
+                    b.HasKey("Id")
+                        .HasName("pk_lecture_batches");
+
+                    b.HasAlternateKey("PlanId", "Id")
+                        .HasName("ak_lecture_batches_plan_id_id");
+
+                    b.HasIndex("PlanId", "Position")
+                        .IsUnique()
+                        .HasDatabaseName("ix_lecture_batches_plan_id_position");
+
+                    b.ToTable("lecture_batches", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_lecture_batches_position", "position >= 1");
+                        });
+                });
+
+            modelBuilder.Entity("CourseScheduling.Domain.Entities.LectureBatchGroup", b =>
+                {
+                    b.Property<int>("BatchId")
+                        .HasColumnType("integer")
+                        .HasColumnName("batch_id");
+
+                    b.Property<int>("GroupId")
+                        .HasColumnType("integer")
+                        .HasColumnName("group_id");
+
+                    b.Property<int>("PlanId")
+                        .HasColumnType("integer")
+                        .HasColumnName("plan_id");
+
+                    b.HasKey("BatchId", "GroupId")
+                        .HasName("pk_lecture_batch_groups");
+
+                    b.HasIndex("GroupId")
+                        .HasDatabaseName("ix_lecture_batch_groups_group_id");
+
+                    b.HasIndex("PlanId", "BatchId")
+                        .HasDatabaseName("ix_lecture_batch_groups_plan_id_batch_id");
+
+                    b.HasIndex("PlanId", "GroupId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_lecture_batch_groups_plan_id_group_id");
+
+                    b.ToTable("lecture_batch_groups", (string)null);
+                });
+
+            modelBuilder.Entity("CourseScheduling.Domain.Entities.LectureSplitPlan", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<int>("Level")
+                        .HasColumnType("integer")
+                        .HasColumnName("level");
+
+                    b.Property<int>("OfferingId")
+                        .HasColumnType("integer")
+                        .HasColumnName("offering_id");
+
+                    b.Property<int>("ProgramId")
+                        .HasColumnType("integer")
+                        .HasColumnName("program_id");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("version");
+
+                    b.HasKey("Id")
+                        .HasName("pk_lecture_split_plans");
+
+                    b.HasIndex("ProgramId")
+                        .HasDatabaseName("ix_lecture_split_plans_program_id");
+
+                    b.HasIndex("OfferingId", "ProgramId", "Level")
+                        .IsUnique()
+                        .HasDatabaseName("ix_lecture_split_plans_offering_id_program_id_level");
+
+                    b.ToTable("lecture_split_plans", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_lecture_split_plans_level", "level BETWEEN 1 AND 4");
+                        });
+                });
+
             modelBuilder.Entity("CourseScheduling.Domain.Entities.OfferingAudience", b =>
                 {
                     b.Property<int>("Id")
@@ -391,6 +579,71 @@ namespace CourseScheduling.Infrastructure.Migrations
 
                             t.HasCheckConstraint("ck_offering_staff_primary_is_doctor", "NOT is_primary_doctor OR role_at_assignment = 'Doctor'");
                         });
+                });
+
+            modelBuilder.Entity("CourseScheduling.Domain.Entities.OfferingStaffGroup", b =>
+                {
+                    b.Property<int>("OfferingStaffId")
+                        .HasColumnType("integer")
+                        .HasColumnName("offering_staff_id");
+
+                    b.Property<int>("GroupId")
+                        .HasColumnType("integer")
+                        .HasColumnName("group_id");
+
+                    b.HasKey("OfferingStaffId", "GroupId")
+                        .HasName("pk_offering_staff_groups");
+
+                    b.HasIndex("GroupId")
+                        .HasDatabaseName("ix_offering_staff_groups_group_id");
+
+                    b.ToTable("offering_staff_groups", (string)null);
+                });
+
+            modelBuilder.Entity("CourseScheduling.Domain.Entities.PlanDraft", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("PayloadJson")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("payload_json");
+
+                    b.Property<int>("TermId")
+                        .HasColumnType("integer")
+                        .HasColumnName("term_id");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.HasKey("Id")
+                        .HasName("pk_plan_drafts");
+
+                    b.HasIndex("TermId", "UpdatedAtUtc")
+                        .HasDatabaseName("ix_plan_drafts_term_id_updated_at_utc");
+
+                    b.ToTable("plan_drafts", (string)null);
                 });
 
             modelBuilder.Entity("CourseScheduling.Domain.Entities.Room", b =>
@@ -656,6 +909,10 @@ namespace CourseScheduling.Infrastructure.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("is_online");
 
+                    b.Property<int?>("LectureBatchId")
+                        .HasColumnType("integer")
+                        .HasColumnName("lecture_batch_id");
+
                     b.Property<int>("OfferingId")
                         .HasColumnType("integer")
                         .HasColumnName("offering_id");
@@ -702,6 +959,9 @@ namespace CourseScheduling.Infrastructure.Migrations
                     b.HasKey("Id")
                         .HasName("pk_sessions");
 
+                    b.HasIndex("LectureBatchId")
+                        .HasDatabaseName("ix_sessions_lecture_batch_id");
+
                     b.HasIndex("OfferingId")
                         .HasDatabaseName("ix_sessions_offering_id");
 
@@ -713,6 +973,8 @@ namespace CourseScheduling.Infrastructure.Migrations
 
                     b.ToTable("sessions", null, t =>
                         {
+                            t.HasCheckConstraint("ck_sessions_batch_is_lecture", "lecture_batch_id IS NULL OR type = 'Lecture'");
+
                             t.HasCheckConstraint("ck_sessions_online_room", "(is_online AND room_id IS NULL AND room_status = 'Confirmed') OR (NOT is_online AND room_id IS NOT NULL AND room_status IN ('Confirmed', 'NeedsReview')) OR (NOT is_online AND room_id IS NULL AND room_status = 'Tba')");
 
                             t.HasCheckConstraint("ck_sessions_period_count", "period_count >= 1");
@@ -832,6 +1094,26 @@ namespace CourseScheduling.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CourseScheduling.Domain.Entities.StaffAvailableDay", b =>
+                {
+                    b.Property<int>("StaffMemberId")
+                        .HasColumnType("integer")
+                        .HasColumnName("staff_member_id");
+
+                    b.Property<string>("Day")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("day");
+
+                    b.HasKey("StaffMemberId", "Day")
+                        .HasName("pk_staff_available_days");
+
+                    b.ToTable("staff_available_days", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_staff_available_days_day", "day IN ('Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday')");
+                        });
+                });
+
             modelBuilder.Entity("CourseScheduling.Domain.Entities.StaffMember", b =>
                 {
                     b.Property<int>("Id")
@@ -840,6 +1122,14 @@ namespace CourseScheduling.Infrastructure.Migrations
                         .HasColumnName("id");
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("AvailabilityStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("NotSet")
+                        .HasColumnName("availability_status");
 
                     b.Property<string>("CurrentRole")
                         .IsRequired()
@@ -1097,6 +1387,82 @@ namespace CourseScheduling.Infrastructure.Migrations
                     b.Navigation("StaffMember");
                 });
 
+            modelBuilder.Entity("CourseScheduling.Domain.Entities.CourseYearStaffGroup", b =>
+                {
+                    b.HasOne("CourseScheduling.Domain.Entities.CourseYearStaff", "CourseYearStaff")
+                        .WithMany("Groups")
+                        .HasForeignKey("CourseYearStaffId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_course_year_staff_groups_course_year_staff_course_year_staf");
+
+                    b.HasOne("CourseScheduling.Domain.Entities.StudentGroup", "Group")
+                        .WithMany()
+                        .HasForeignKey("GroupId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_course_year_staff_groups_groups_group_id");
+
+                    b.Navigation("CourseYearStaff");
+
+                    b.Navigation("Group");
+                });
+
+            modelBuilder.Entity("CourseScheduling.Domain.Entities.LectureBatch", b =>
+                {
+                    b.HasOne("CourseScheduling.Domain.Entities.LectureSplitPlan", "Plan")
+                        .WithMany("Batches")
+                        .HasForeignKey("PlanId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_lecture_batches_lecture_split_plans_plan_id");
+
+                    b.Navigation("Plan");
+                });
+
+            modelBuilder.Entity("CourseScheduling.Domain.Entities.LectureBatchGroup", b =>
+                {
+                    b.HasOne("CourseScheduling.Domain.Entities.StudentGroup", "Group")
+                        .WithMany()
+                        .HasForeignKey("GroupId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_lecture_batch_groups_groups_group_id");
+
+                    b.HasOne("CourseScheduling.Domain.Entities.LectureBatch", "Batch")
+                        .WithMany("Groups")
+                        .HasForeignKey("PlanId", "BatchId")
+                        .HasPrincipalKey("PlanId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_lecture_batch_groups_lecture_batches_plan_id_batch_id");
+
+                    b.Navigation("Batch");
+
+                    b.Navigation("Group");
+                });
+
+            modelBuilder.Entity("CourseScheduling.Domain.Entities.LectureSplitPlan", b =>
+                {
+                    b.HasOne("CourseScheduling.Domain.Entities.CourseOffering", "Offering")
+                        .WithMany()
+                        .HasForeignKey("OfferingId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_lecture_split_plans_offerings_offering_id");
+
+                    b.HasOne("CourseScheduling.Domain.Entities.AcademicProgram", "Program")
+                        .WithMany()
+                        .HasForeignKey("ProgramId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_lecture_split_plans_programs_program_id");
+
+                    b.Navigation("Offering");
+
+                    b.Navigation("Program");
+                });
+
             modelBuilder.Entity("CourseScheduling.Domain.Entities.OfferingAudience", b =>
                 {
                     b.HasOne("CourseScheduling.Domain.Entities.CourseOffering", "Offering")
@@ -1154,8 +1520,47 @@ namespace CourseScheduling.Infrastructure.Migrations
                     b.Navigation("StaffMember");
                 });
 
+            modelBuilder.Entity("CourseScheduling.Domain.Entities.OfferingStaffGroup", b =>
+                {
+                    b.HasOne("CourseScheduling.Domain.Entities.StudentGroup", "Group")
+                        .WithMany()
+                        .HasForeignKey("GroupId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_offering_staff_groups_groups_group_id");
+
+                    b.HasOne("CourseScheduling.Domain.Entities.OfferingStaff", "OfferingStaff")
+                        .WithMany("Groups")
+                        .HasForeignKey("OfferingStaffId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_offering_staff_groups_offering_staff_offering_staff_id");
+
+                    b.Navigation("Group");
+
+                    b.Navigation("OfferingStaff");
+                });
+
+            modelBuilder.Entity("CourseScheduling.Domain.Entities.PlanDraft", b =>
+                {
+                    b.HasOne("CourseScheduling.Domain.Entities.Term", "Term")
+                        .WithMany()
+                        .HasForeignKey("TermId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_plan_drafts_terms_term_id");
+
+                    b.Navigation("Term");
+                });
+
             modelBuilder.Entity("CourseScheduling.Domain.Entities.Session", b =>
                 {
+                    b.HasOne("CourseScheduling.Domain.Entities.LectureBatch", "LectureBatch")
+                        .WithMany("Sessions")
+                        .HasForeignKey("LectureBatchId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_sessions_lecture_batches_lecture_batch_id");
+
                     b.HasOne("CourseScheduling.Domain.Entities.CourseOffering", "Offering")
                         .WithMany("Sessions")
                         .HasForeignKey("OfferingId")
@@ -1175,6 +1580,8 @@ namespace CourseScheduling.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_sessions_terms_term_id");
+
+                    b.Navigation("LectureBatch");
 
                     b.Navigation("Offering");
 
@@ -1250,6 +1657,16 @@ namespace CourseScheduling.Infrastructure.Migrations
                     b.Navigation("Program");
 
                     b.Navigation("Section");
+                });
+
+            modelBuilder.Entity("CourseScheduling.Domain.Entities.StaffAvailableDay", b =>
+                {
+                    b.HasOne("CourseScheduling.Domain.Entities.StaffMember", null)
+                        .WithMany("AvailableDays")
+                        .HasForeignKey("StaffMemberId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_staff_available_days_staff_staff_member_id");
                 });
 
             modelBuilder.Entity("CourseScheduling.Domain.Entities.StudentGroup", b =>
@@ -1342,6 +1759,28 @@ namespace CourseScheduling.Infrastructure.Migrations
                     b.Navigation("Staff");
                 });
 
+            modelBuilder.Entity("CourseScheduling.Domain.Entities.CourseYearStaff", b =>
+                {
+                    b.Navigation("Groups");
+                });
+
+            modelBuilder.Entity("CourseScheduling.Domain.Entities.LectureBatch", b =>
+                {
+                    b.Navigation("Groups");
+
+                    b.Navigation("Sessions");
+                });
+
+            modelBuilder.Entity("CourseScheduling.Domain.Entities.LectureSplitPlan", b =>
+                {
+                    b.Navigation("Batches");
+                });
+
+            modelBuilder.Entity("CourseScheduling.Domain.Entities.OfferingStaff", b =>
+                {
+                    b.Navigation("Groups");
+                });
+
             modelBuilder.Entity("CourseScheduling.Domain.Entities.Session", b =>
                 {
                     b.Navigation("Groups");
@@ -1352,6 +1791,11 @@ namespace CourseScheduling.Infrastructure.Migrations
             modelBuilder.Entity("CourseScheduling.Domain.Entities.Specialization", b =>
                 {
                     b.Navigation("Children");
+                });
+
+            modelBuilder.Entity("CourseScheduling.Domain.Entities.StaffMember", b =>
+                {
+                    b.Navigation("AvailableDays");
                 });
 
             modelBuilder.Entity("CourseScheduling.Domain.Entities.StudentGroupSection", b =>

@@ -15,12 +15,15 @@ export interface StaffEntryLike {
   role: StaffRole
   isPrimary: boolean
   components: SessionType[]
+  /** The Groups the person is responsible for (R-STF-19). Left out of the saved body when the entry does not carry them. */
+  groupIds?: number[]
 }
 
 export interface SavedStaffInput {
   staffId: number
   isPrimaryDoctor?: boolean
   components: SessionType[]
+  groupIds?: number[]
 }
 
 const ORDER: SessionType[] = ['Lecture', 'Tutorial', 'Lab']
@@ -75,7 +78,7 @@ export function toSavePayload(entries: readonly StaffEntryLike[], offered: reado
   return {
     staff: entries.map((e) => {
       if (e.role === 'Doctor') {
-        return { staffId: e.staffId, isPrimaryDoctor: e.isPrimary, components: e.components }
+        return { staffId: e.staffId, isPrimaryDoctor: e.isPrimary, components: e.components, ...(e.groupIds ? { groupIds: e.groupIds } : {}) }
       }
 
       const kept = supportedComponents(e.components, offered)
@@ -83,7 +86,7 @@ export function toSavePayload(entries: readonly StaffEntryLike[], offered: reado
         throw new Error(`${e.fullName} has no component this course offers. Choose what they teach, or remove them, before saving.`)
       }
 
-      return { staffId: e.staffId, isPrimaryDoctor: undefined, components: kept }
+      return { staffId: e.staffId, isPrimaryDoctor: undefined, components: kept, ...(e.groupIds ? { groupIds: e.groupIds } : {}) }
     }),
   }
 }

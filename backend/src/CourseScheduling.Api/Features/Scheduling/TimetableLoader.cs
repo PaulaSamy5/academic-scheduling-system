@@ -23,6 +23,7 @@ public sealed class TimetableLoader(SchedulingDbContext db)
             .Include(s => s.Offering).ThenInclude(o => o.Course)
             .Include(s => s.Offering).ThenInclude(o => o.Audiences)
             .Include(s => s.Room)
+            .Include(s => s.LectureBatch).ThenInclude(b => b!.Groups)
             .Include(s => s.Groups).ThenInclude(g => g.Group).ThenInclude(g => g.Program)
             .Include(s => s.Groups).ThenInclude(g => g.Group).ThenInclude(g => g.Specialization)
             .Include(s => s.Staff).ThenInclude(s => s.OfferingStaff).ThenInclude(os => os.StaffMember)
@@ -34,7 +35,7 @@ public sealed class TimetableLoader(SchedulingDbContext db)
             .Include(g => g.Program).Include(g => g.Specialization)
             .Where(g => g.AcademicYearId == term.AcademicYearId || extra.Contains(g.Id))
             .ToListAsync(ct);
-        var staff = await db.Staff.AsNoTracking().ToListAsync(ct);
+        var staff = await db.Staff.AsNoTracking().Include(s => s.AvailableDays).ToListAsync(ct);
         var rooms = await db.Rooms.AsNoTracking().ToListAsync(ct);
 
         var schedule = new TermSchedule
@@ -42,8 +43,10 @@ public sealed class TimetableLoader(SchedulingDbContext db)
             TermType = term.Type,
             AcademicYearId = term.AcademicYearId,
             Sessions = sessions.Select(ToScheduled).ToList(),
-            Groups = groups.ToDictionary(g => g.Id, g => new GroupFacts(g.Id, GroupLabels.Describe(g), g.AcademicYearId, g.StudentCount, g.IsArchived)),
-            Staff = staff.ToDictionary(s => s.Id, s => new StaffFacts(s.Id, s.FullName, s.IsActive)),
+            Groups = groups.ToDictionary(g => g.Id, g => new GroupFacts(g.Id, GroupLabels.Describe(g), g.AcademicYearId, g.StudentCount, g.IsArchived, g.ProgramId, g.Level)),
+            Staff = staff.ToDictionary(s => s.Id, s => new StaffFacts(
+                s.Id, s.FullName, s.IsActive, s.EmploymentType, s.AvailabilityStatus,
+                StaffAvailability.Normalize(s.AvailableDays.Select(d => d.Day)))),
             Rooms = rooms.ToDictionary(r => r.Id, r => new RoomFacts(r.Id, r.Code, r.Type, r.IsActive)),
         };
 

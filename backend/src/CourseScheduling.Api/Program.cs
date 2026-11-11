@@ -36,6 +36,9 @@ builder.Services.AddSingleton(sp =>
     new CourseCodeFormat(sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<SchedulingOptions>>().Value.CourseCodePattern));
 builder.Services.AddScoped<TimetableLoader>();
 builder.Services.AddScoped<SchedulingService>();
+builder.Services.AddScoped<CourseScheduling.Api.Features.Planner.PlannerService>();
+builder.Services.AddScoped<CourseScheduling.Api.Features.Planner.PlannerChatService>();
+builder.Services.AddScoped<CourseScheduling.Api.Features.LectureSplitting.LectureSplitService>();
 builder.Services.AddScoped<TimetableImportService>();
 builder.Services.AddScoped<CourseScheduling.Api.Features.CourseAudienceImport.CourseAudienceImportService>();
 
@@ -154,3 +157,6 @@ app.MapGet("/healthz/db", async (SchedulingDbContext db, ILogger<Program> logger
 app.MapFallbackToFile("index.html", new StaticFileOptions { OnPrepareResponse = SetCacheHeaders }).AllowAnonymous();
 
 app.Run();
+
+// Lets the API test project start the real application (WebApplicationFactory<Program>).
+public partial class Program;

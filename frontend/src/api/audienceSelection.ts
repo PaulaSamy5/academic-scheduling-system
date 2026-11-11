@@ -1,4 +1,5 @@
 import type { Group, Program, Section } from './types'
+import { compareGroups } from './groupOrder.ts'
 
 /**
  * Progressive audience selection: Program → Level → Department → (optional) Specialization → Group(s).
@@ -29,6 +30,8 @@ export interface AudienceSelection {
 export interface AudienceContext {
   lockedProgramId?: number | null
   lockedLevel?: number | null
+  /** When a Level has exactly one Department, choose it without asking (used where the audience is already narrowed to one course's). */
+  autoSingleDepartment?: boolean
 }
 
 export const EMPTY_SELECTION: AudienceSelection = { programId: null, level: null, departmentId: null, specializationId: null }
@@ -89,6 +92,10 @@ export function resolve(selection: AudienceSelection, context: AudienceContext, 
     const only = levelOptions(data, programId)
     if (only.length === 1) level = only[0]
   }
+  if (context.autoSingleDepartment && departmentId === null && programId !== null && level !== null) {
+    const only = departmentOptions(data, programId, level)
+    if (only.length === 1) departmentId = only[0].id
+  }
   return { programId, level, departmentId, specializationId }
 }
 
@@ -105,7 +112,7 @@ export function groupOptions(data: AudienceData, selection: AudienceSelection, c
     .sort(byName)
 }
 
-const byName = (a: Group, b: Group) => a.name.localeCompare(b.name, undefined, { numeric: true })
+const byName = (a: Group, b: Group) => compareGroups(a, b)   // the shared group order
 
 /** Which question comes next. */
 export function nextStep(data: AudienceData, selection: AudienceSelection, context: AudienceContext = {}): AudienceStep {
@@ -177,7 +184,8 @@ export function pickerSteps(data: AudienceData, selection: AudienceSelection, co
   if (s.programId === null || levelOptions(data, s.programId).length > 1 || context.lockedLevel != null) steps.push(mk('level', 'Level'))
   const hasDepartments = s.programId !== null && s.level !== null && departmentOptions(data, s.programId, s.level).length > 0
   if (hasDepartments) {
-    steps.push(mk('department', 'Department'))
+    // A single Department that is chosen for the person is not a question, so it is not a step either.
+    if (!(context.autoSingleDepartment && departmentOptions(data, s.programId!, s.level!).length === 1)) steps.push(mk('department', 'Department'))
     const dept = s.departmentId !== null ? data.sections.find((d) => d.id === s.departmentId) ?? null : null
     if (specializationOptions(data, dept).length > 0) steps.push(mk('specialization', 'Specialization', true))
   }

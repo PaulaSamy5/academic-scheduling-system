@@ -88,6 +88,30 @@ internal sealed class CourseYearStaffConfiguration : IEntityTypeConfiguration<Co
     }
 }
 
+internal sealed class OfferingStaffGroupConfiguration : IEntityTypeConfiguration<OfferingStaffGroup>
+{
+    public void Configure(EntityTypeBuilder<OfferingStaffGroup> b)
+    {
+        b.ToTable("offering_staff_groups");
+        b.HasKey(x => new { x.OfferingStaffId, x.GroupId });
+        b.HasOne(x => x.OfferingStaff).WithMany(s => s.Groups).HasForeignKey(x => x.OfferingStaffId).OnDelete(DeleteBehavior.Cascade);
+        b.HasOne(x => x.Group).WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Cascade);
+        b.HasIndex(x => x.GroupId);
+    }
+}
+
+internal sealed class CourseYearStaffGroupConfiguration : IEntityTypeConfiguration<CourseYearStaffGroup>
+{
+    public void Configure(EntityTypeBuilder<CourseYearStaffGroup> b)
+    {
+        b.ToTable("course_year_staff_groups");
+        b.HasKey(x => new { x.CourseYearStaffId, x.GroupId });
+        b.HasOne(x => x.CourseYearStaff).WithMany(s => s.Groups).HasForeignKey(x => x.CourseYearStaffId).OnDelete(DeleteBehavior.Cascade);
+        b.HasOne(x => x.Group).WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Cascade);
+        b.HasIndex(x => x.GroupId);
+    }
+}
+
 internal sealed class SessionConfiguration : IEntityTypeConfiguration<Session>
 {
     public void Configure(EntityTypeBuilder<Session> b)
@@ -99,6 +123,8 @@ internal sealed class SessionConfiguration : IEntityTypeConfiguration<Session>
             t.HasCheckConstraint("ck_sessions_within_day", $"start_period + period_count - 1 <= {SchedulingRules.PeriodsPerDay}");
             // R-SES-09 / A3: online => no room. R-ROOM-07/08: an in-person session has a room, unless its room is explicitly TBA
             // (then it has none, and no placeholder room record exists); a provisional room is stored but flagged for review.
+            // Lecture Splitting: only a Lecture can belong to a lecture batch.
+            t.HasCheckConstraint("ck_sessions_batch_is_lecture", $"lecture_batch_id IS NULL OR type = '{SessionType.Lecture}'");
             t.HasCheckConstraint("ck_sessions_online_room",
                 "(is_online AND room_id IS NULL AND room_status = 'Confirmed') " +
                 "OR (NOT is_online AND room_id IS NOT NULL AND room_status IN ('Confirmed', 'NeedsReview')) " +
@@ -110,6 +136,51 @@ internal sealed class SessionConfiguration : IEntityTypeConfiguration<Session>
         b.HasOne<Term>().WithMany().HasForeignKey(x => x.TermId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne(x => x.Room).WithMany().HasForeignKey(x => x.RoomId).OnDelete(DeleteBehavior.Restrict);
         b.HasIndex(x => new { x.TermId, x.Day });
+        // Restrict: a batch that still has sessions can never be deleted by accident; the application detaches or deletes them first, on the user's say-so.
+        b.HasOne(x => x.LectureBatch).WithMany(l => l.Sessions).HasForeignKey(x => x.LectureBatchId).OnDelete(DeleteBehavior.Restrict);
+        b.HasIndex(x => x.LectureBatchId);
+    }
+}
+
+internal sealed class LectureSplitPlanConfiguration : IEntityTypeConfiguration<LectureSplitPlan>
+{
+    public void Configure(EntityTypeBuilder<LectureSplitPlan> b)
+    {
+        b.ToTable("lecture_split_plans", t =>
+            t.HasCheckConstraint("ck_lecture_split_plans_level", $"level BETWEEN {SchedulingRules.MinLevel} AND {SchedulingRules.MaxLevel}"));
+        b.Property(x => x.Version).HasDefaultValue(1).IsConcurrencyToken();
+        // The plan is part of the offering's setup, so it goes with the offering; sessions keep the offering (and its plan's batches) in place anyway.
+        b.HasOne(x => x.Offering).WithMany().HasForeignKey(x => x.OfferingId).OnDelete(DeleteBehavior.Cascade);
+        b.HasOne(x => x.Program).WithMany().HasForeignKey(x => x.ProgramId).OnDelete(DeleteBehavior.Restrict);
+        // One plan per course offering, program and level: Business and Business Technology never share one.
+        b.HasIndex(x => new { x.OfferingId, x.ProgramId, x.Level }).IsUnique();
+    }
+}
+
+internal sealed class LectureBatchConfiguration : IEntityTypeConfiguration<LectureBatch>
+{
+    public void Configure(EntityTypeBuilder<LectureBatch> b)
+    {
+        b.ToTable("lecture_batches", t => t.HasCheckConstraint("ck_lecture_batches_position", "position >= 1"));
+        b.Property(x => x.Label).HasMaxLength(50);
+        b.HasOne(x => x.Plan).WithMany(p => p.Batches).HasForeignKey(x => x.PlanId).OnDelete(DeleteBehavior.Cascade);
+        b.HasIndex(x => new { x.PlanId, x.Position }).IsUnique();
+        // Lets lecture_batch_groups point at (plan, batch) together, so a membership row can never name a different plan than its batch.
+        b.HasAlternateKey(x => new { x.PlanId, x.Id });
+    }
+}
+
+internal sealed class LectureBatchGroupConfiguration : IEntityTypeConfiguration<LectureBatchGroup>
+{
+    public void Configure(EntityTypeBuilder<LectureBatchGroup> b)
+    {
+        b.ToTable("lecture_batch_groups");
+        b.HasKey(x => new { x.BatchId, x.GroupId });
+        b.HasOne(x => x.Batch).WithMany(l => l.Groups).HasForeignKey(x => new { x.PlanId, x.BatchId }).HasPrincipalKey(l => new { l.PlanId, l.Id }).OnDelete(DeleteBehavior.Cascade);
+        // Restrict: a group cannot be deleted while a plan still lists it (the group delete flow removes it from the plan explicitly).
+        b.HasOne(x => x.Group).WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Restrict);
+        // Every group belongs to at most one batch of a plan.
+        b.HasIndex(x => new { x.PlanId, x.GroupId }).IsUnique();
     }
 }
 

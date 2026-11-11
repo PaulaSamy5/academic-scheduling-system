@@ -1,6 +1,8 @@
 using CourseScheduling.Api.Common;
 using CourseScheduling.Domain;
+using CourseScheduling.Api.Features.LectureSplitting;
 using CourseScheduling.Domain.Entities;
+using CourseScheduling.Domain.LectureSplitting;
 using CourseScheduling.Infrastructure;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -22,7 +24,9 @@ public sealed class GroupsController(SchedulingDbContext db) : ControllerBase
 
         var groups = await Query().Where(g => g.AcademicYearId == yearId).ToListAsync(ct);
         return groups
-            .OrderBy(g => g.Program?.Name).ThenBy(g => g.Specialization?.Name).ThenBy(g => g.Level).ThenBy(g => g.Name)
+            // One group order everywhere (Domain GroupOrdering: department, then natural name, then id), the same the Timetable's selector and
+            // the Lecture Splitting From/To ranges use. Never plain alphabetical, so "Group 2" comes before "Group 10".
+            .OrderBy(g => g.Program?.Name).ThenBy(g => g.Level).ThenBy(g => g.ToSplitGroup(), GroupOrdering.Comparer)
             .Select(g => ToDto(g, sessionCounts.GetValueOrDefault(g.Id)))
             .ToList();
     }
@@ -61,6 +65,7 @@ public sealed class GroupsController(SchedulingDbContext db) : ControllerBase
             throw BusinessRuleException.NotFound("Group");
         }
 
+        var lectureSplits = await db.LectureBatchGroups.CountAsync(x => x.GroupId == id, ct);
         var rows = await db.SessionGroups.AsNoTracking().Where(sg => sg.GroupId == id)
             .Select(sg => new { sg.Session.TermId, OnlyThisGroup = sg.Session.Groups.Count == 1 })
             .ToListAsync(ct);
@@ -69,7 +74,7 @@ public sealed class GroupsController(SchedulingDbContext db) : ControllerBase
         var perTerm = rows.GroupBy(r => r.TermId).OrderBy(g => g.Key)
             .Select(g => new TermImpactDto($"{terms[g.Key].Type} {terms[g.Key].AcademicYear.Label}", g.Count(r => r.OnlyThisGroup), g.Count(r => !r.OnlyThisGroup)))
             .ToList();
-        return new GroupTimetableImpactDto(perTerm.Sum(t => t.SessionsDeleted), perTerm.Sum(t => t.SessionsKept), perTerm);
+        return new GroupTimetableImpactDto(perTerm.Sum(t => t.SessionsDeleted), perTerm.Sum(t => t.SessionsKept), perTerm, lectureSplits);
     }
 
     /// <summary>
@@ -82,22 +87,30 @@ public sealed class GroupsController(SchedulingDbContext db) : ControllerBase
     {
         var group = await db.Groups.FirstOrDefaultAsync(g => g.Id == id, ct) ?? throw BusinessRuleException.NotFound("Group");
         var onTimetable = await db.SessionGroups.AnyAsync(sg => sg.GroupId == id, ct);
-        if (onTimetable && !removeFromTimetable)
+        var inLectureSplit = await db.LectureBatchGroups.AnyAsync(x => x.GroupId == id, ct);
+        if ((onTimetable || inLectureSplit) && !removeFromTimetable)
         {
-            throw BusinessRuleException.Conflict("This group is on the timetable. Remove it from the timetable too, or archive it instead of deleting it.");
+            throw BusinessRuleException.Conflict(onTimetable
+                ? "This group is on the timetable. Remove it from the timetable too, or archive it instead of deleting it."
+                : "This group is part of a lecture split. Remove it from the split too, or archive it instead of deleting it.");
         }
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var deleted = 0;
         var kept = 0;
-        if (onTimetable)
+        if (onTimetable || inLectureSplit)
         {
-            // Lock every affected term (always in the same order, so two deletes can't deadlock) before touching its sessions.
-            var termIds = await db.SessionGroups.Where(sg => sg.GroupId == id).Select(sg => sg.Session.TermId).Distinct().OrderBy(t => t).ToListAsync(ct);
+            // Lock every affected term (always in the same order, so two deletes can't deadlock) before touching its sessions or plans.
+            var sessionTerms = await db.SessionGroups.Where(sg => sg.GroupId == id).Select(sg => sg.Session.TermId).Distinct().ToListAsync(ct);
+            var planTerms = await db.LectureBatchGroups.Where(x => x.GroupId == id).Select(x => x.Batch.Plan.Offering.TermId).Distinct().ToListAsync(ct);
+            var termIds = sessionTerms.Union(planTerms).OrderBy(t => t).ToList();
             foreach (var termId in termIds)
             {
                 await db.LockTermAsync(termId, ct);
             }
+
+            // A lecture whose only group this is, and which already has sessions, cannot just lose its last group: the split has to be edited first.
+            await EnsureLectureSplitsCanLoseAsync(id, ct);
 
             var sessions = await db.Sessions.Include(s => s.Groups).Where(s => s.Groups.Any(sg => sg.GroupId == id)).ToListAsync(ct);
             foreach (var session in sessions)
@@ -115,12 +128,95 @@ public sealed class GroupsController(SchedulingDbContext db) : ControllerBase
             }
 
             await db.SaveChangesAsync(ct);
+            await RemoveFromLectureSplitsAsync(id, ct);
         }
 
         db.Groups.Remove(group);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return new GroupDeleteResultDto(deleted, kept);
+    }
+
+    /// <summary>Refuses the delete when it would leave a lecture of a split empty although that lecture already has sessions (R-LSP-09).</summary>
+    private async Task EnsureLectureSplitsCanLoseAsync(int groupId, CancellationToken ct)
+    {
+        var rows = await db.LectureBatchGroups.AsNoTracking().Where(x => x.GroupId == groupId)
+            .Select(x => new
+            {
+                x.BatchId, x.Batch.Position, x.Batch.Label, x.Batch.Plan.Offering.Course.Code,
+                Members = x.Batch.Groups.Count, HasSessions = x.Batch.Sessions.Any(),
+            })
+            .ToListAsync(ct);
+        var blocked = rows.FirstOrDefault(r => r.Members == 1 && r.HasSessions);
+        if (blocked is not null)
+        {
+            var name = string.IsNullOrWhiteSpace(blocked.Label) ? $"Lecture {blocked.Position}" : blocked.Label.Trim();
+            throw BusinessRuleException.Conflict($"This is the only group of {name} in the lecture split of {blocked.Code}, and that lecture already has sessions. Edit the lecture split first, then delete the group.");
+        }
+    }
+
+    /// <summary>
+    /// Takes a deleted group out of every lecture split that lists it. A lecture left with no groups (and no sessions) is removed and the
+    /// others are renumbered; a plan left with no lectures is removed. Nothing else about a plan changes, and each changed plan's version moves on.
+    /// </summary>
+    private async Task RemoveFromLectureSplitsAsync(int groupId, CancellationToken ct)
+    {
+        var planIds = await db.LectureBatchGroups.Where(x => x.GroupId == groupId).Select(x => x.PlanId).Distinct().ToListAsync(ct);
+        if (planIds.Count == 0)
+        {
+            return;
+        }
+
+        var now = DateTime.UtcNow;
+        var plans = await db.LectureSplitPlans.Include(p => p.Batches).ThenInclude(b => b.Groups).Where(p => planIds.Contains(p.Id)).ToListAsync(ct);
+        foreach (var plan in plans)
+        {
+            foreach (var batch in plan.Batches.ToList())
+            {
+                var member = batch.Groups.FirstOrDefault(x => x.GroupId == groupId);
+                if (member is null)
+                {
+                    continue;
+                }
+
+                batch.Groups.Remove(member);
+                db.LectureBatchGroups.Remove(member);
+                if (batch.Groups.Count == 0)
+                {
+                    plan.Batches.Remove(batch);
+                    db.LectureBatches.Remove(batch);
+                }
+            }
+
+            plan.Version++;
+            plan.UpdatedAtUtc = now;
+        }
+
+        await db.SaveChangesAsync(ct);
+
+        foreach (var plan in plans)
+        {
+            if (plan.Batches.Count == 0)
+            {
+                db.LectureSplitPlans.Remove(plan);
+                continue;
+            }
+
+            // Renumber without ever holding two batches at one position (the database keeps positions unique per plan).
+            var ordered = plan.Batches.OrderBy(b => b.Position).ToList();
+            foreach (var batch in ordered)
+            {
+                batch.Position = 1000 + batch.Id;
+            }
+
+            await db.SaveChangesAsync(ct);
+            for (var i = 0; i < ordered.Count; i++)
+            {
+                ordered[i].Position = i + 1;
+            }
+        }
+
+        await db.SaveChangesAsync(ct);
     }
 
     /// <summary>
@@ -279,6 +375,7 @@ public sealed record SaveGroupRequest(string Name, int? SectionId, int? ProgramI
 public sealed record TermImpactDto(string TermLabel, int SessionsDeleted, int SessionsKept);
 
 /// <summary><c>SessionsDeleted</c>: sessions only this group is in. <c>SessionsKept</c>: shared sessions that would just lose the group.</summary>
-public sealed record GroupTimetableImpactDto(int SessionsDeleted, int SessionsKept, IReadOnlyList<TermImpactDto> Terms);
+/// <summary><c>LectureSplits</c>: how many lecture splits (Lecture Splitting) list this group; deleting it takes it out of each of them.</summary>
+public sealed record GroupTimetableImpactDto(int SessionsDeleted, int SessionsKept, IReadOnlyList<TermImpactDto> Terms, int LectureSplits = 0);
 
 public sealed record GroupDeleteResultDto(int SessionsDeleted, int SessionsKept);

@@ -81,8 +81,22 @@ internal sealed class StaffMemberConfiguration : IEntityTypeConfiguration<StaffM
         b.Property(x => x.Email).HasMaxLength(254);
         b.Property(x => x.FullName).HasMaxLength(200);
         b.Property(x => x.EmploymentType).HasDefaultValue(EmploymentType.FullTime);
+        // R-STF-17: NotSet / Provisional / Confirmed; the days themselves are rows in staff_available_days.
+        b.Property(x => x.AvailabilityStatus).HasDefaultValue(AvailabilityStatus.NotSet);
+        b.HasMany(x => x.AvailableDays).WithOne().HasForeignKey(x => x.StaffMemberId).OnDelete(DeleteBehavior.Cascade);
         // Emails are stored lower-cased by the application, so a plain unique index is case-insensitive in practice.
         b.HasIndex(x => x.Email).IsUnique();
+    }
+}
+
+internal sealed class StaffAvailableDayConfiguration : IEntityTypeConfiguration<StaffAvailableDay>
+{
+    public void Configure(EntityTypeBuilder<StaffAvailableDay> b)
+    {
+        // One row per (person, day): a structured set, never a comma-separated list.
+        b.ToTable("staff_available_days", t => t.HasCheckConstraint("ck_staff_available_days_day",
+            "day IN ('Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday')"));
+        b.HasKey(x => new { x.StaffMemberId, x.Day });
     }
 }
 

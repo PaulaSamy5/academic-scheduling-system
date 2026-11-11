@@ -1,8 +1,10 @@
 using CourseScheduling.Api.Common;
 using CourseScheduling.Api.Features.AcademicYears;
 using CourseScheduling.Api.Features.Groups;
+using CourseScheduling.Api.Features.LectureSplitting;
 using CourseScheduling.Domain;
 using CourseScheduling.Domain.Entities;
+using CourseScheduling.Domain.LectureSplitting;
 using CourseScheduling.Domain.Scheduling;
 using CourseScheduling.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -60,9 +62,14 @@ public sealed class SchedulingService(SchedulingDbContext db, TimetableLoader lo
             .ToHashSet();
         var staffOptions = offeringStaff
             .OrderByDescending(s => s.IsPrimaryDoctor).ThenBy(s => s.StaffMember.FullName)
-            .Select(s => new StaffOptionDto(
-                s.Id, s.StaffMemberId, s.StaffMember.FullName, s.RoleAtAssignment, s.IsPrimaryDoctor, s.StaffMember.IsActive,
-                SchedulingRules.CanTeach(s.RoleAtAssignment, draft.Type), busyStaff.Contains(s.StaffMemberId)))
+            .Select(s =>
+            {
+                var facts = loaded.Schedule.Staff.GetValueOrDefault(s.StaffMemberId);
+                return new StaffOptionDto(
+                    s.Id, s.StaffMemberId, s.StaffMember.FullName, s.RoleAtAssignment, s.IsPrimaryDoctor, s.StaffMember.IsActive,
+                    SchedulingRules.CanTeach(s.RoleAtAssignment, draft.Type), busyStaff.Contains(s.StaffMemberId),
+                    s.StaffMember.EmploymentType, facts?.Availability ?? AvailabilityStatus.NotSet, facts?.AvailableDays ?? []);
+            })
             .ToList();
 
         return new PlacementCheckDto(
@@ -102,7 +109,7 @@ public sealed class SchedulingService(SchedulingDbContext db, TimetableLoader lo
             TermId = termId,
             CreatedAtUtc = now,
         };
-        Apply(session, draft, now);
+        Apply(session, draft, now, draft.LectureBatchId);
         db.Sessions.Add(session);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
@@ -124,7 +131,8 @@ public sealed class SchedulingService(SchedulingDbContext db, TimetableLoader lo
         }
 
         await EvaluateOrThrowAsync(termId, session, draft, ct);
-        Apply(session, draft, DateTime.UtcNow);
+        // An edit never changes which lecture a session belongs to: no id means "keep the link as it is".
+        Apply(session, draft, DateTime.UtcNow, draft.LectureBatchId ?? session.LectureBatchId);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return await GetSessionDtoAsync(termId, session.Id, ct);
@@ -138,6 +146,57 @@ public sealed class SchedulingService(SchedulingDbContext db, TimetableLoader lo
         db.Sessions.Remove(session);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+    }
+
+    /// <summary>
+    /// R-STF-19: gives the sessions of one offering that still have no staff (TBA) the people who are responsible for their Groups.
+    /// Only TBA sessions are touched; anyone already on a session stays, and nobody is replaced. Each session goes through the same
+    /// full rule check as any edit, so a person who would be double-booked, unavailable that day or otherwise in conflict is not
+    /// added and the session stays TBA; it is listed in <c>Skipped</c> with the reason.
+    /// </summary>
+    public async Task<StaffFillResult> FillStaffFromGroupLinksAsync(int offeringId, CancellationToken ct)
+    {
+        var offering = await db.Offerings.AsNoTracking()
+            .Include(o => o.Course)
+            .Include(o => o.Staff).ThenInclude(s => s.Groups)
+            .FirstOrDefaultAsync(o => o.Id == offeringId, ct) ?? throw BusinessRuleException.NotFound("Offering");
+        var staff = await db.Staff.AsNoTracking().Where(m => offering.Staff.Select(s => s.StaffMemberId).Contains(m.Id)).ToDictionaryAsync(m => m.Id, ct);
+        var linked = offering.Staff.Where(s => s.Groups.Count > 0)
+            .Select(s => (s.Id, new StaffGroupLink(s.StaffMemberId, staff[s.StaffMemberId].FullName, s.RoleAtAssignment, s.Components, staff[s.StaffMemberId].IsActive, s.Groups.Select(g => g.GroupId).ToList())))
+            .ToList();
+        if (linked.Count == 0)
+        {
+            return new StaffFillResult(0, []);
+        }
+
+        var sessions = await db.Sessions.AsNoTracking().Include(s => s.Groups)
+            .Where(s => s.OfferingId == offeringId && !s.Staff.Any())
+            .OrderBy(s => s.Day).ThenBy(s => s.StartPeriod).ToListAsync(ct);
+        var filled = 0;
+        var skipped = new List<string>();
+        foreach (var session in sessions)
+        {
+            var ids = StaffGroupRules.StaffForSession(linked, session.Type, session.Groups.Select(g => g.GroupId).ToList());
+            if (ids.Count == 0)
+            {
+                continue;
+            }
+
+            var draft = new SessionDraft(
+                session.OfferingId, session.Type, session.IsOnline, session.Day, session.StartPeriod, session.PeriodCount, session.RoomId, session.SplitLabel,
+                session.Groups.Select(g => new SessionGroupInput(g.GroupId, g.Participation, g.PartStudentCount)).ToList(), ids, session.RoomStatus);
+            try
+            {
+                await UpdateAsync(session.Id, draft, ct);
+                filled++;
+            }
+            catch (BusinessRuleException ex)
+            {
+                skipped.Add($"{offering.Course.Code} {session.Type} {session.Day} period {session.StartPeriod}: {ex.Message}");
+            }
+        }
+
+        return new StaffFillResult(filled, skipped);
     }
 
     /// <summary>
@@ -209,6 +268,8 @@ public sealed class SchedulingService(SchedulingDbContext db, TimetableLoader lo
             staff.Add(new CandidateStaff(assignment.StaffMemberId, assignment.RoleAtAssignment, isNew));
         }
 
+        await CheckLectureBatchAsync(offering, draft, existing, preIssues, ct);
+
         var groups = draft.Groups.Select(g => new CandidateGroup(
                 g.GroupId,
                 g.Participation,
@@ -232,12 +293,79 @@ public sealed class SchedulingService(SchedulingDbContext db, TimetableLoader lo
             DurationIsNew = existing is null || existing.PeriodCount != draft.PeriodCount || existing.Type != draft.Type,
             TypeIsOffered = CourseComponents.Includes(offering.Course.Components, draft.Type),
             TypeIsNew = existing is null || existing.Type != draft.Type,
+            SavedDay = existing?.Day,
         };
         return (candidate, preIssues, offering.Staff);
     }
 
-    private static void Apply(Session session, SessionDraft draft, DateTime now)
+    /// <summary>
+    /// Lecture Splitting (R-LSP-06): a session linked to a lecture batch must be a Lecture of that batch's own course, keep at least one
+    /// group, and any group newly added to it must be a live group of the plan's program and level that the course's audience reaches. The
+    /// plan's own groups are never forced onto the session: the actual groups may differ (shown as drift). These are ordinary conflicts, so
+    /// the placement check and the save report them like every other rule.
+    /// </summary>
+    private async Task CheckLectureBatchAsync(CourseOffering offering, SessionDraft draft, Session? existing, List<SchedulingIssue> issues, CancellationToken ct)
     {
+        var batchId = draft.LectureBatchId ?? existing?.LectureBatchId;
+        if (batchId is null)
+        {
+            return;
+        }
+
+        void Conflict(string code, string message) => issues.Add(new SchedulingIssue(IssueSeverity.Conflict, code, "R-LSP-06", message, []));
+
+        var batch = await db.LectureBatches.AsNoTracking().Include(b => b.Plan).FirstOrDefaultAsync(b => b.Id == batchId, ct);
+        if (batch is null)
+        {
+            Conflict("LectureBatchUnknown", "This lecture no longer exists in the lecture split. Reload the timetable.");
+            return;
+        }
+
+        if (existing?.LectureBatchId is { } current && draft.LectureBatchId is { } wanted && wanted != current)
+        {
+            Conflict("LectureBatchChange", "A session's lecture can only be changed from the Lecture Splitting window.");
+        }
+
+        if (batch.Plan.OfferingId != offering.Id)
+        {
+            Conflict("LectureBatchWrongCourse", "A session can only belong to a lecture of its own course.");
+            return;
+        }
+
+        if (draft.Type != SessionType.Lecture)
+        {
+            Conflict("LectureBatchNotLecture", "Only a lecture can belong to a lecture split. Take this session out of the split first.");
+        }
+
+        if (draft.Groups.Count == 0)
+        {
+            Conflict("LectureBatchNeedsGroups", "A lecture of a split needs at least one group.");
+        }
+
+        var already = existing?.Groups.Select(g => g.GroupId).ToHashSet() ?? [];
+        var added = draft.Groups.Select(g => g.GroupId).Where(id => !already.Contains(id)).Distinct().ToList();
+        if (added.Count == 0)
+        {
+            return;
+        }
+
+        var targets = offering.Audiences.Select(a => new AudienceTarget(a.ProgramId, a.SpecializationId, a.SectionId, a.Level)).ToList();
+        var rows = await db.Groups.AsNoTracking().Include(g => g.Program).Include(g => g.Specialization).Include(g => g.Section)
+            .Where(g => added.Contains(g.Id)).ToListAsync(ct);
+        foreach (var group in rows)
+        {
+            var split = new SplitGroup(group.Id, group.Name, group.Section?.Name, group.AcademicYearId, group.ProgramId, group.Level, group.SectionId, group.SpecializationId, group.IsArchived);
+            if (group.ProgramId != batch.Plan.ProgramId || group.Level != batch.Plan.Level || !AudienceCoverage.CoversAny(targets, split))
+            {
+                Conflict("LectureBatchGroupOutOfScope",
+                    $"{GroupLabels.Describe(group)} is not in this course's audience for this lecture split (its program and level), so it cannot attend this lecture.");
+            }
+        }
+    }
+
+    internal static void Apply(Session session, SessionDraft draft, DateTime now, int? lectureBatchId)
+    {
+        session.LectureBatchId = lectureBatchId;
         session.Type = draft.Type;
         session.IsOnline = draft.IsOnline;
         session.Day = draft.Day!.Value;
@@ -306,6 +434,7 @@ public sealed class SchedulingService(SchedulingDbContext db, TimetableLoader lo
             DurationIsNew = false,   // a saved session is re-checked, not rejected, for a length that predates R-SES-12
             TypeIsOffered = CourseComponents.Includes(s.Offering.Course.Components, s.Type),
             TypeIsNew = false,       // likewise for a type the course has since dropped (R-CRS-08): kept, never rejected
+            SavedDay = s.Day,        // outside confirmed availability (R-STF-17) a saved session is warned about, never rejected
         };
         return ConflictEngine.Evaluate(candidate, schedule).Issues.Where(i => i.Severity != IssueSeverity.Info).ToList();
     }
@@ -335,7 +464,23 @@ public sealed class SchedulingService(SchedulingDbContext db, TimetableLoader lo
                 st.OfferingStaff.RoleAtAssignment, st.OfferingStaff.StaffMember.IsActive))
             .ToList(),
         s.Staff.Count == 0,
-        issues);
+        issues,
+        ToBatchDto(s));
+
+    private static SessionLectureBatchDto? ToBatchDto(Session s)
+    {
+        if (s.LectureBatch is not { } batch)
+        {
+            return null;
+        }
+
+        var planned = batch.Groups.Select(g => g.GroupId).Order().ToList();
+        var drift = LectureSplitImpact.Drift(planned, s.Groups.Select(g => g.GroupId));
+        return new SessionLectureBatchDto(
+            batch.Id, batch.PlanId, batch.Position, batch.Label,
+            string.IsNullOrWhiteSpace(batch.Label) ? $"Lecture {batch.Position}" : batch.Label.Trim(),
+            planned, !drift.IsNone, drift.Added, drift.Removed);
+    }
 
     private static TermDto ToTermDto(Term t) =>
         new(t.Id, t.AcademicYearId, t.AcademicYear.Label, t.Type, $"{t.Type} {t.AcademicYear.Label}", SchedulingRules.MaxPeriodsPerSession(t.Type));

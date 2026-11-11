@@ -147,28 +147,29 @@ function ConfirmDeleteSpecializationDialog({ specialization, onClose }: { specia
   )
 }
 
-interface GroupImpact { sessionsDeleted: number; sessionsKept: number; terms: { termLabel: string; sessionsDeleted: number; sessionsKept: number }[] }
+interface GroupImpact { sessionsDeleted: number; sessionsKept: number; lectureSplits?: number; terms: { termLabel: string; sessionsDeleted: number; sessionsKept: number }[] }
 
 /** A group that is on the timetable can still be deleted from here, but only after seeing exactly what goes with it and ticking a box:
  *  sessions that only this group is in are deleted from the timetable, shared sessions just lose the group. The backend refuses unless
  *  the request says so explicitly, and does it all in one locked transaction. */
 function ConfirmDeleteGroupDialog({ group, yearId, onClose }: { group: Group; yearId: number; onClose: () => void }) {
-  const onTimetable = group.sessionCount > 0
   const [understood, setUnderstood] = useState(false)
+  // Always asked: a group can be in a lecture split (Lecture Splitting) without being on the timetable yet.
   const impact = useQuery({
     queryKey: ['group-impact', group.id],
     queryFn: () => api.get<GroupImpact>(`/api/groups/${group.id}/timetable-impact`),
-    enabled: onTimetable,
     gcTime: 0,
   })
+  const inSplit = (impact.data?.lectureSplits ?? 0) > 0
+  const onTimetable = group.sessionCount > 0 || inSplit
   const remove = useApiMutation(
     () => api.del(`/api/groups/${group.id}${onTimetable ? '?removeFromTimetable=true' : ''}`),
-    [keys.groups(yearId), keys.sections(yearId), ['timetable'], ['offerings']],
+    [keys.groups(yearId), keys.sections(yearId), ['timetable'], ['offerings'], ['lecture-splits'], ['lecture-split']],
     undefined,
     { successMessage: `${group.name} deleted` },
   )
   const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
-  const ready = !onTimetable || (impact.isSuccess && understood)
+  const ready = impact.isSuccess && (!onTimetable || understood)
   return (
     <Modal
       title={`Delete ${group.name}?`}
@@ -182,15 +183,16 @@ function ConfirmDeleteGroupDialog({ group, yearId, onClose }: { group: Group; ye
     >
       <ErrorNotice error={remove.error ?? impact.error} />
       {!onTimetable && <p>This can't be undone.</p>}
-      {onTimetable && impact.isLoading && <p className="faint">Checking the timetable…</p>}
+      {impact.isLoading && <p className="faint">Checking the timetable…</p>}
       {onTimetable && impact.data && (
         <>
           <div className="notice notice-warn">
             <span>
-              This group is on the timetable. Deleting it removes it from there too.
+              {group.sessionCount > 0 ? 'This group is on the timetable. Deleting it removes it from there too.' : 'This group is part of a lecture split. Deleting it removes it from there too.'}
             </span>
           </div>
           <ul className="impact-list">
+            {inSplit && <li><strong>{plural(impact.data.lectureSplits ?? 0, 'lecture split', 'lecture splits')}</strong> list this group. It is taken out of {(impact.data.lectureSplits ?? 0) === 1 ? 'it' : 'them'}; a lecture left with no groups is removed. If it is the only group of a lecture that already has sessions, the delete is refused until you edit that split in Lecture Splitting.</li>}
             {impact.data.sessionsDeleted > 0 && <li><strong>{plural(impact.data.sessionsDeleted, 'session', 'sessions')}</strong> that only this group is in will be <strong>deleted</strong> from the timetable (their cards go back to “To schedule”).</li>}
             {impact.data.sessionsKept > 0 && <li><strong>{plural(impact.data.sessionsKept, 'shared session', 'shared sessions')}</strong> stay on the timetable and just lose this group.</li>}
             {impact.data.terms.map((t) => (

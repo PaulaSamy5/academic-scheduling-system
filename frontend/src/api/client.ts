@@ -4,11 +4,14 @@ import type { SchedulingIssue } from './types'
 export class ApiError extends Error {
   readonly status: number
   readonly issues: SchedulingIssue[]
+  /** The raw `details` of the problem when it is not a list of scheduling issues (e.g. a lecture split refusal: code, issues, current hash). */
+  readonly details: unknown
 
-  constructor(status: number, message: string, issues: SchedulingIssue[] = []) {
+  constructor(status: number, message: string, issues: SchedulingIssue[] = [], details?: unknown) {
     super(message)
     this.status = status
     this.issues = issues
+    this.details = details
   }
 }
 
@@ -45,7 +48,7 @@ async function request<T>(method: string, url: string, body?: unknown, signal?: 
   if (!response.ok) {
     const issues = Array.isArray(data?.details) ? (data.details as SchedulingIssue[]) : []
     const validation = data?.errors ? Object.values(data.errors as Record<string, string[]>).flat().join(' ') : ''
-    throw new ApiError(response.status, data?.title && !validation ? data.title : validation || data?.title || `Request failed (${response.status}).`, issues)
+    throw new ApiError(response.status, data?.title && !validation ? data.title : validation || data?.title || `Request failed (${response.status}).`, issues, Array.isArray(data?.details) ? undefined : data?.details)
   }
 
   return data as T

@@ -401,12 +401,57 @@ public static class ConflictEngine
                         $"{facts.Name} is inactive but still assigned to this session.", []));
             }
 
+            CheckAvailability(candidate, staff, facts, issues);
+
             foreach (var session in overlapping.Where(s => s.StaffIds.Contains(staff.StaffId)))
             {
                 issues.Add(Conflict(IssueCodes.StaffOverlap, "R-CF-02",
                     $"{facts.Name} already teaches {session.Title} ({session.Span}).", session.SessionId));
             }
         }
+    }
+
+    /// <summary>
+    /// Teaching-day availability (R-STF-17, amended 2026-11-03), the same for Lectures, Tutorials and Labs:
+    ///  - Provisional days: outside them is a Warning, never a block, because the days are evidence, not confirmed limits.
+    ///  - Confirmed days: outside them is a Conflict for a new session, a moved session or a newly assigned person; a saved
+    ///    session that stays where it is only gets a Warning (it is never moved or rejected after the fact).
+    ///  - No days: a Warning for part-time (adjunct) staff, so the missing configuration is noticed; nothing for full-time staff.
+    /// </summary>
+    private static void CheckAvailability(PlacementCandidate candidate, CandidateStaff staff, StaffFacts facts, List<SchedulingIssue> issues)
+    {
+        var day = candidate.Span.Day;
+        var days = facts.AvailableDays ?? [];
+        if (facts.Availability == AvailabilityStatus.NotSet || days.Count == 0)
+        {
+            if (facts.Employment == EmploymentType.PartTime)
+            {
+                issues.Add(new SchedulingIssue(IssueSeverity.Warning, IssueCodes.StaffAvailabilityNotSet, "R-CF-14",
+                    $"{facts.Name} is part-time (adjunct) and has no available days set yet. Set them on the Staff page so sessions can be checked against them.", []));
+            }
+
+            return;
+        }
+
+        if (days.Contains(day))
+        {
+            return;
+        }
+
+        var list = StaffAvailability.DayList(days);
+        if (facts.Availability == AvailabilityStatus.Provisional)
+        {
+            issues.Add(new SchedulingIssue(IssueSeverity.Warning, IssueCodes.StaffOutsideProvisionalDays, "R-CF-12",
+                $"{facts.Name}'s availability is provisional: {list}, taken from the published timetable and not confirmed. This session is on {day}; please confirm {facts.Name} can teach on {day}.", []));
+            return;
+        }
+
+        var isNewPlacement = candidate.SavedDay != day || staff.IsNewAssignment;
+        issues.Add(isNewPlacement
+            ? Conflict(IssueCodes.StaffUnavailableDay, "R-CF-11",
+                $"{facts.Name} is available only on {list}. This session cannot be scheduled on {day}.")
+            : new SchedulingIssue(IssueSeverity.Warning, IssueCodes.StaffOutsideConfirmedDays, "R-CF-13",
+                $"{facts.Name} is available only on {list}, but this saved session is on {day}. It is kept as it is; move it or update the availability.", []));
     }
 
     private static SchedulingIssue Conflict(string code, string ruleId, string message, params int[] related) =>

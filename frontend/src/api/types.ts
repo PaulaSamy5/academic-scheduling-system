@@ -6,6 +6,8 @@ export type SessionType = 'Lecture' | 'Tutorial' | 'Lab'
 export type RoomType = 'Lecture' | 'Lab'
 export type StaffRole = 'Doctor' | 'TeachingAssistant'
 export type EmploymentType = 'FullTime' | 'PartTime'
+/** R-STF-17: NotSet = no days; Provisional = from evidence such as the timetable, warns only; Confirmed = agreed, blocks new sessions on other days. */
+export type AvailabilityStatus = 'NotSet' | 'Provisional' | 'Confirmed'
 export type Participation = 'Whole' | 'Part'
 export type IssueSeverity = 'Conflict' | 'Warning' | 'Info'
 /** Confirmed room, Tba (no room on purpose, R-ROOM-07) or NeedsReview (provisional room, R-ROOM-08). */
@@ -119,6 +121,9 @@ export interface Staff {
   employmentType: EmploymentType
   isActive: boolean
   sessionAssignments: number
+  availabilityStatus: AvailabilityStatus
+  /** Week order; empty when the status is NotSet. */
+  availableDays: TeachingDay[]
 }
 
 export type StaffImportRowStatus = 'New' | 'Duplicate' | 'DuplicateInFile' | 'Invalid'
@@ -233,6 +238,8 @@ export interface OfferingStaff {
   isActive: boolean
   /** What this person teaches on the offering: Lecture for a Doctor; Tutorial and/or Lab for a TA (R-STF-18). */
   components: SessionType[]
+  /** The Groups this person is responsible for (R-STF-19): they are the default staff of a session for those groups. A TA has at most one. */
+  groupIds?: number[]
 }
 
 /** A course's staff for one academic year (R-STF-18): defaults for that year's offerings, never the offering's own staff. */
@@ -245,6 +252,8 @@ export interface YearStaff {
   isPrimaryDoctor: boolean
   components: SessionType[]
   isActive: boolean
+  /** The Groups of this academic year the person is responsible for (R-STF-19). A TA has at most one; a Doctor any number. */
+  groupIds?: number[]
 }
 
 /** A person the existing records identify but whose role on the course they do not settle. `suggested` is a hint, never applied. */
@@ -292,6 +301,9 @@ export interface OfferingSync {
   skipped: { name: string; reason: string }[]
   inSync: boolean
   applied: boolean
+  /** R-STF-19: sessions that were still TBA and got their Group's staff, and the ones that stayed TBA (with the reason). */
+  sessionsFilled?: number
+  sessionsLeftTba?: string[] | null
 }
 
 /** Saving a course's yearly staff while a term is selected also adds the missing people to that term's offering, in one request. */
@@ -446,6 +458,8 @@ export interface Session {
   staff: SessionStaff[]
   isStaffPending: boolean
   issues: SchedulingIssue[]
+  /** Lecture Splitting: the lecture of a split plan this session belongs to, or null/absent. */
+  lectureBatch?: SessionLectureBatch | null
 }
 
 export interface Timetable {
@@ -472,6 +486,8 @@ export interface SessionDraft {
   offeringStaffIds: number[]
   /** Defaults to Confirmed. Tba sends no room; NeedsReview keeps the room but flags it. */
   roomStatus?: RoomAssignment
+  /** Lecture Splitting: set when a NEW session is created from a lecture batch. On an edit leave it out: the link then stays as it is. */
+  lectureBatchId?: number | null
 }
 
 export interface StaffOption {
@@ -483,6 +499,9 @@ export interface StaffOption {
   isActive: boolean
   canTeachType: boolean
   isBusy: boolean
+  employmentType: EmploymentType
+  availabilityStatus: AvailabilityStatus
+  availableDays: TeachingDay[]
 }
 
 export interface PlacementCheck {
@@ -699,4 +718,175 @@ export interface AppUser {
   isAdmin: boolean
   createdAtUtc: string
   lastLoginAtUtc: string | null
+}
+
+
+// ── Lecture Splitting ───────────────────────────────────────────────────────────────────────────────────────────
+
+export type LectureSplitStatus = 'NotCreated' | 'Complete' | 'NeedsAttention'
+
+/** A session's lecture (batch) as the timetable shows it: planned groups versus the groups that actually attend. */
+export interface SessionLectureBatch {
+  batchId: number
+  planId: number
+  position: number
+  label: string | null
+  displayLabel: string
+  plannedGroupIds: number[]
+  differsFromPlan: boolean
+  addedGroupIds: number[]
+  removedGroupIds: number[]
+}
+
+export interface LectureSplitSummaryBatch {
+  id: number
+  position: number
+  label: string | null
+  displayLabel: string
+  groupIds: number[]
+}
+
+/** One saved plan, as the Timetable needs it for cards and notices. */
+export interface LectureSplitSummary {
+  planId: number
+  offeringId: number
+  programId: number
+  level: number
+  version: number
+  status: LectureSplitStatus
+  unassignedGroupIds: number[]
+  ineligibleGroupIds: number[]
+  batches: LectureSplitSummaryBatch[]
+}
+
+export interface SplitGroup {
+  id: number
+  name: string
+  displayName: string
+  sectionId: number | null
+  sectionName: string | null
+  specializationId: number | null
+  specializationName: string | null
+  studentCount: number | null
+  isArchived: boolean
+  isEligible: boolean
+}
+
+export interface SplitSession {
+  sessionId: number
+  batchId: number | null
+  day: TeachingDay
+  startPeriod: number
+  periodCount: number
+  isOnline: boolean
+  roomCode: string | null
+  groupIds: number[]
+  addedGroupIds: number[]
+  removedGroupIds: number[]
+  differsFromPlan: boolean
+}
+
+export interface SplitBatch {
+  id: number
+  position: number
+  label: string | null
+  displayLabel: string
+  groupIds: number[]
+  sessions: SplitSession[]
+}
+
+export type SessionFit = 'Groupless' | 'ExactMatch' | 'SubsetOfOneBatch' | 'CrossesBatches' | 'HasGroupsOutsidePlan'
+
+export interface UnlinkedSession {
+  session: SplitSession
+  fit: SessionFit
+  batchId: number | null
+  batchIndex: number | null
+  canBeLinked: boolean
+}
+
+export interface LectureSplitPlan {
+  termId: number
+  offeringId: number
+  courseCode: string
+  courseName: string
+  programId: number
+  programName: string
+  level: number
+  planId: number | null
+  version: number
+  status: LectureSplitStatus
+  unassignedGroupIds: number[]
+  ineligibleGroupIds: number[]
+  groups: SplitGroup[]
+  batches: SplitBatch[]
+  unlinkedSessions: UnlinkedSession[]
+}
+
+export interface BatchInput {
+  id: number | null
+  label: string | null
+  groupIds: number[]
+}
+
+export interface SplitIssue {
+  code: string
+  message: string
+  batchIndex: number | null
+  groupId: number | null
+}
+
+export type BatchChange = 'Unchanged' | 'Changed' | 'Removed' | 'Added'
+export type SessionImpactKind = 'Unaffected' | 'NowMatchesPlan' | 'NowDiffersFromPlan' | 'BatchRemoved'
+
+export interface GroupDrift {
+  added: number[]
+  removed: number[]
+}
+
+export interface BatchImpact {
+  batchId: number | null
+  newIndex: number | null
+  change: BatchChange
+  groupsAdded: number[]
+  groupsRemoved: number[]
+}
+
+export interface SessionImpact {
+  session: SplitSession
+  batchId: number
+  batchLabel: string
+  kind: SessionImpactKind
+  driftBefore: GroupDrift
+  driftAfter: GroupDrift | null
+}
+
+export interface LectureSplitPreview {
+  isValid: boolean
+  issues: SplitIssue[]
+  currentVersion: number
+  batches: BatchImpact[]
+  sessions: SessionImpact[]
+  unlinkedSessions: UnlinkedSession[]
+  sessionsNeedingDecision: number[]
+  requiresAcknowledgement: boolean
+  impactHash: string
+}
+
+export type RemovalAction = 'Detach' | 'Delete'
+
+export interface SaveLectureSplitRequest {
+  expectedVersion: number
+  acknowledgedImpactHash: string | null
+  batches: BatchInput[]
+  resolutions?: { sessionId: number; action: RemovalAction }[]
+  linkSessions?: { sessionId: number; batchIndex: number }[]
+}
+
+/** The `details` of a refused lecture split request. */
+export interface LectureSplitProblem {
+  code: string
+  issues: SplitIssue[]
+  currentImpactHash: string | null
+  currentVersion: number | null
 }

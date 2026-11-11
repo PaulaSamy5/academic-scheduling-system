@@ -24,6 +24,8 @@
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
   min-width: 0;
+  position: relative;
+  z-index: 30;      /* above the body, so an open dropdown is never covered or clipped by it */
 }
 
 .tt-topbar-row {
@@ -66,58 +68,6 @@
   min-width: 0;
 }
 
-/* A labelled select: the label is a small tab on the left of one bordered control. */
-.tt-field {
-  display: inline-flex;
-  align-items: stretch;
-  height: 34px;
-  border: 1px solid var(--border-strong);
-  border-radius: 9px;
-  background: var(--surface);
-  overflow: hidden;
-  transition: border-color 0.15s, box-shadow 0.15s;
-}
-.tt-field:hover { border-color: var(--accent); }
-.tt-field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent); }
-.tt-field label {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 0 9px 0 10px;
-  border-right: 1px solid var(--border);
-  background: var(--surface-2);
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--text-faint);
-  white-space: nowrap;
-}
-.tt-field label svg { color: var(--text-faint); }
-.tt-select {
-  height: 100%;
-  min-width: 112px;
-  padding: 0 28px 0 11px;
-  border: none;
-  background-color: transparent;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text);
-  cursor: pointer;
-  appearance: none;
-  -webkit-appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238a93a2' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 9px center;
-  outline: none;
-}
-
-/* The open list is drawn by the browser from the option's own colours; a transparent select leaves it white, so the
-   text (light in the dark theme) vanished. Give the list the same surface and text colours as the page. */
-.tt-select { background-color: var(--surface); color-scheme: inherit; }
-.tt-select option { background-color: var(--surface); color: var(--text); }
-.tt-select option:checked { background-color: var(--accent-soft); color: var(--text); }
-.tt-select option:disabled { color: var(--text-faint); }
 
 .tt-topbar-spacer { flex: 1; }
 
@@ -340,7 +290,7 @@
 }
 .ucard:active { cursor: grabbing; }
 .ucard:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.ucard.dragging { opacity: 0.55; transform: scale(0.97); box-shadow: none; }
+.ucard.dragging { opacity: 0.5; transform: none; box-shadow: none; outline: 1.5px dashed var(--accent); outline-offset: -2px; background: color-mix(in srgb, var(--accent-soft) 45%, var(--surface)); }
 
 .ucard-head { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
 .ucard-icon {
@@ -434,7 +384,7 @@
   white-space: nowrap;
 }
 .tt-hint-bar span { overflow: hidden; text-overflow: ellipsis; }
-.tt-hint-bar.idle { background: var(--surface); color: var(--text-faint); }
+.tt-hint-bar.idle { background: var(--bg); color: var(--text-faint); }
 .tt-hint-bar.active {
   background: var(--accent-soft);
   color: var(--accent);
@@ -453,7 +403,7 @@
   color: var(--text-muted);
   flex-shrink: 0;
   flex-wrap: wrap;
-  background: var(--surface);
+  background: var(--bg);
 }
 .tt-legend-item {
   display: flex;
@@ -461,9 +411,9 @@
   gap: 5px;
 }
 .tt-legend-swatch {
-  width: 10px;
-  height: 10px;
-  border-radius: 3px;
+  width: 12px;
+  height: 12px;
+  border-radius: 4px;
   border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
   flex-shrink: 0;
 }
@@ -474,52 +424,63 @@
   padding: 16px 18px 24px;
 }
 
-/* ── New Timetable Grid ─────────────────────────────────── */
+/* ── Timetable grid ───────────────────────────────────────────────────────────
+   One raised surface on the page background: a tinted header and day column, hairline separators instead of heavy grid
+   lines, quiet empty periods, and layered session cards. Only theme tokens are used, so dark and light both follow. */
 .tt-grid {
-  min-width: 820px;
-  border-radius: var(--radius);
+  --tt-day-col: 84px;                                                   /* also used by the drop preview (TimetableGridV2) */
+  --tt-hair: color-mix(in srgb, var(--border) 65%, transparent);        /* the hairline between periods and days */
+  min-width: 880px;                                                     /* day column + 7 periods of about 112px: enough for a card's code and type pill */
+  border-radius: 16px;
   border: 1px solid var(--border);
   background: var(--surface);
   overflow: hidden;
-  box-shadow: var(--shadow);
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.05), 0 14px 30px -20px rgba(16, 24, 40, 0.35);
 }
 
 .tt-grid-header {
   display: grid;
-  grid-template-columns: 80px repeat(7, 1fr);
-  background: var(--surface-2);
+  grid-template-columns: var(--tt-day-col) repeat(7, 1fr);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--surface-2) 55%, var(--surface)), var(--surface-2));
   border-bottom: 1px solid var(--border);
 }
 
 .tt-grid-corner {
-  padding: 10px 12px;
-  font-size: 11px;
+  display: flex;
+  align-items: flex-end;
+  padding: 12px 14px 10px;
+  font-size: 10.5px;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.08em;
   color: var(--text-faint);
-  border-right: 1px solid var(--border);
+  border-right: 1px solid var(--tt-hair);
 }
 
 .tt-period-head {
-  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 10px 8px 9px;
   text-align: center;
-  border-right: 1px solid var(--border);
+  border-right: 1px solid var(--tt-hair);
 }
 .tt-period-head:last-child { border-right: none; }
 
 .tt-period-num {
+  display: block;
   font-size: 13px;
   font-weight: 700;
+  letter-spacing: 0.01em;
   color: var(--text);
-  display: block;
 }
 
 .tt-period-time {
-  font-size: 10px;
-  color: var(--text-faint);
-  margin-top: 1px;
   display: block;
+  font-size: 10.5px;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
 }
 
 .tt-grid-body {
@@ -530,101 +491,118 @@
 .tt-grid-row {
   position: relative;
   display: grid;
-  grid-template-columns: 80px repeat(7, 1fr);
-  border-bottom: 1px solid var(--border);
-  min-height: 88px;
+  grid-template-columns: var(--tt-day-col) repeat(7, 1fr);
+  border-bottom: 1px solid var(--tt-hair);
+  min-height: 92px;
 }
 .tt-grid-row:last-child { border-bottom: none; }
+.tt-grid-row:nth-child(even) { background: color-mix(in srgb, var(--surface-2) 28%, transparent); }
 
 .tt-day-label {
-  background: var(--surface-2);
-  border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 3px;
   padding: 8px 6px;
   flex-shrink: 0;
+  background: color-mix(in srgb, var(--surface-2) 55%, var(--surface));
+  border-right: 1px solid var(--tt-hair);
 }
 
 .tt-day-abbr {
-  font-size: 12px;
+  font-size: 15px;
   font-weight: 700;
+  letter-spacing: -0.01em;
   color: var(--text);
 }
 
 .tt-day-full {
-  font-size: 9px;
-  color: var(--text-faint);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
-  margin-top: 2px;
+  color: var(--text-faint);
 }
 
-/* ── Grid cells ─────────────────────────────────────────── */
+/* ── Periods ──────────────────────────────────────────────────────────────── */
 .tt-cell {
   position: relative;
-  border-right: 1px solid var(--border);
-  min-height: 88px;
-  padding: 4px 5px;
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  transition: background 0.12s;
+  gap: 4px;
+  min-height: 92px;
+  padding: 5px;
   overflow: hidden;
+  border-right: 1px solid var(--tt-hair);
+  transition: background-color 0.15s ease, box-shadow 0.15s ease;
 }
 .tt-cell:last-child { border-right: none; }
 
-/* When only one chip is in the cell (status badge is absolutely positioned so doesn't count),
-   expand it to fill the cell height so the grid looks clean and intentional. */
-.tt-cell .tt-chip:only-of-type {
-  flex: 1;
-}
+/* A period holding a session reads as occupied without turning into a block of colour. */
+.tt-cell:has(> .tt-chip) { background: color-mix(in srgb, var(--surface-2) 45%, transparent); }
 
-/* Merged cell: spans multiple period columns */
-.tt-cell-merged {
-  border-right: 1px solid var(--border);
-  position: relative;
-}
-.tt-cell-merged:last-child { border-right: none; }
+/* One chip alone in a period fills it, so the grid looks clean and intentional. */
+.tt-cell .tt-chip:only-of-type { flex: 1; }
 
-/* In a merged cell the single chip always fills the full height */
-.tt-cell-merged .tt-chip {
-  flex: 1;
-}
+/* Merged period: one session spanning several columns (grid-column is set inline). */
+.tt-cell-merged { position: relative; }
+.tt-cell-merged .tt-chip { flex: 1; }
 
 /* While a session is being moved, its merged cell is split into one target per period (see renderSubCell). */
 .tt-subcells { position: absolute; inset: 0; z-index: 3; display: grid; }
-.tt-subcell { min-width: 0; border-left: 1px dashed var(--border-strong); transition: background 0.12s; }
+.tt-subcell { min-width: 0; border-left: 1px dashed var(--border-strong); transition: background-color 0.15s ease, box-shadow 0.15s ease; }
 .tt-subcell:first-child { border-left: none; }
-.tt-subcell.drop-available { background: color-mix(in srgb, var(--ok-soft) 70%, transparent); cursor: copy; }
-.tt-subcell.drop-warning { background: color-mix(in srgb, var(--warn-soft) 80%, transparent); cursor: copy; }
-.tt-subcell.drop-conflict { background: repeating-linear-gradient(135deg, var(--bad-soft), var(--bad-soft) 5px, transparent 5px, transparent 10px); cursor: not-allowed; }
+.tt-subcell.drop-available { background: color-mix(in srgb, var(--ok) 9%, transparent); cursor: copy; }
+.tt-subcell.drop-available:hover { background: color-mix(in srgb, var(--ok) 18%, transparent); }
+.tt-subcell.drop-warning { background: color-mix(in srgb, var(--warn) 10%, transparent); cursor: copy; }
+.tt-subcell.drop-warning:hover { background: color-mix(in srgb, var(--warn) 20%, transparent); }
+.tt-subcell.drop-conflict { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--bad) 12%, transparent) 0 6px, transparent 6px 12px); cursor: not-allowed; }
 .tt-subcell.drop-none { background: color-mix(in srgb, var(--surface-2) 70%, transparent); cursor: not-allowed; }
 
 /* Wide chip inside a merged cell: the details sit side by side so the extra width is used, never clipped */
-.tt-chip-wide { padding: 8px 12px 8px 12px; gap: 6px; }
+.tt-chip-wide { padding: 8px 12px 8px 14px; gap: 5px; }
 
-/* Drop states */
+/* Drop states (only while something is being placed). Free: a soft tint and hairline ring, a "+" on hover, so it invites
+   a drop without filling the grid with colour. Free with a warning: the same in amber. Conflict: a quiet hatch that reads as
+   "not here". None: the session would not fit from this start. */
 .tt-cell.drop-available {
-  background: color-mix(in srgb, var(--ok-soft) 80%, transparent);
+  background: color-mix(in srgb, var(--ok) 6%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ok) 28%, transparent);
   cursor: copy;
+}
+.tt-cell.drop-available:hover {
+  background: color-mix(in srgb, var(--ok) 14%, transparent);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--ok) 60%, transparent);
 }
 .tt-cell.drop-warning {
-  background: color-mix(in srgb, var(--warn-soft) 90%, transparent);
+  background: color-mix(in srgb, var(--warn) 8%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 32%, transparent);
   cursor: copy;
 }
+.tt-cell.drop-warning:hover {
+  background: color-mix(in srgb, var(--warn) 17%, transparent);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--warn) 62%, transparent);
+}
 .tt-cell.drop-conflict {
-  background: repeating-linear-gradient(
-    135deg,
-    var(--bad-soft), var(--bad-soft) 5px,
-    transparent 5px, transparent 10px
-  );
+  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--bad) 8%, transparent) 0 6px, transparent 6px 12px);
   cursor: not-allowed;
 }
 .tt-cell.drop-none {
-  background: var(--surface-2);
+  background: color-mix(in srgb, var(--surface-2) 65%, transparent);
+  cursor: not-allowed;
 }
+.tt-cell.drop-available:empty::after {
+  content: '+';
+  margin: auto;
+  font-size: 20px;
+  font-weight: 300;
+  line-height: 1;
+  color: var(--ok);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.tt-cell.drop-available:empty:hover::after { opacity: 0.75; }
 /* (the per-cell hover outline was replaced by one snapped .tt-drop-preview) */
 
 /* Room selection state after dropping */
@@ -636,64 +614,100 @@
 
 .tt-cell-status-badge {
   position: absolute;
-  right: 5px;
-  bottom: 3px;
-  font-size: 10px;
-  font-weight: 600;
+  right: 6px;
+  bottom: 5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
   color: var(--text-faint);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  opacity: 0.7;
+  transition: opacity 0.15s ease;
   pointer-events: none;
 }
-.tt-cell.drop-available .tt-cell-status-badge { color: var(--ok); }
-.tt-cell.drop-warning .tt-cell-status-badge { color: var(--warn); }
-.tt-cell.drop-conflict .tt-cell-status-badge { color: var(--bad); }
+.tt-cell:hover > .tt-cell-status-badge { opacity: 1; }
+.tt-cell.drop-warning .tt-cell-status-badge { color: var(--warn); background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 35%, transparent); }
+.tt-cell.drop-conflict .tt-cell-status-badge { color: var(--bad); background: var(--bad-soft); border-color: color-mix(in srgb, var(--bad) 35%, transparent); }
 
-/* ── Session chip on the timetable ──────────────────────── */
+/* ── Session card on the timetable ───────────────────────────────────────────
+   Layered surface (a faint tint of its type over the page surface), a type-coloured edge, a hairline border and a soft
+   shadow. Warning and conflict are a ring plus a flag, never a colour change that hides the text. */
 .tt-chip {
+  position: relative;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 5px;
+  gap: 4px;
   width: 100%;
   min-height: 0;
-  padding: 6px 8px 6px 10px;
-  border-radius: 8px;
+  padding: 7px 7px 7px 11px;
+  border-radius: 10px;
   font-size: 11px;
   line-height: 1.3;
   text-align: left;
   color: var(--text);
   cursor: pointer;
   overflow: hidden;
-  background: color-mix(in srgb, var(--type) 11%, var(--surface));
-  border: 1px solid color-mix(in srgb, var(--type) 26%, transparent);
-  border-left: 3px solid var(--type);
-  transition: box-shadow 0.1s, transform 0.1s;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--type) 14%, var(--surface)), color-mix(in srgb, var(--type) 7%, var(--surface)));
+  border: 1px solid color-mix(in srgb, var(--type) 24%, var(--border));
+  box-shadow: inset 3px 0 0 var(--type), 0 1px 2px rgba(16, 24, 40, 0.08);
+  transition: box-shadow 0.15s ease, transform 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
 }
-.tt-chip:hover { box-shadow: 0 3px 10px rgba(0, 0, 0, 0.14); transform: translateY(-1px); z-index: 2; position: relative; }
+.tt-chip:hover {
+  transform: translateY(-1px);
+  z-index: 2;
+  border-color: color-mix(in srgb, var(--type) 55%, var(--border));
+  box-shadow: inset 3px 0 0 var(--type), 0 8px 16px -6px rgba(16, 24, 40, 0.3);
+}
+.tt-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .tt-chip[draggable="true"] { cursor: grab; }
 .tt-chip[draggable="true"]:active { cursor: grabbing; }
-.tt-chip.dragging { opacity: 0.4; transform: none; pointer-events: none; } /* the session being moved is a ghost: the periods under it stay clickable */
-.tt-chip.has-warning { box-shadow: inset 0 0 0 1.5px var(--warn); }
-.tt-chip.has-conflict { box-shadow: inset 0 0 0 2px var(--bad); }
+/* Selected: its details are open. */
+.tt-chip.selected {
+  border-color: var(--accent);
+  box-shadow: inset 3px 0 0 var(--type), 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent), 0 8px 16px -8px rgba(16, 24, 40, 0.3);
+}
+/* The session being moved is a faded, dashed ghost; the periods under it stay clickable. */
+.tt-chip.dragging { opacity: 0.45; transform: none; pointer-events: none; box-shadow: none; outline: 1.5px dashed var(--accent); outline-offset: -2px; }
+.tt-chip.has-warning {
+  border-color: color-mix(in srgb, var(--warn) 55%, var(--border));
+  box-shadow: inset 3px 0 0 var(--type), 0 0 0 1px color-mix(in srgb, var(--warn) 50%, transparent), 0 1px 2px rgba(16, 24, 40, 0.08);
+}
+.tt-chip.has-conflict {
+  border-color: color-mix(in srgb, var(--bad) 70%, var(--border));
+  background: linear-gradient(180deg, color-mix(in srgb, var(--bad) 12%, var(--surface)), color-mix(in srgb, var(--bad) 6%, var(--surface)));
+  box-shadow: inset 3px 0 0 var(--type), 0 0 0 1.5px color-mix(in srgb, var(--bad) 65%, transparent);
+}
 
 /* the course code and the type pill always keep their width; the extra marks are what gives way in a narrow cell */
-.tt-chip-top { display: flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; font-weight: 700; }
+.tt-chip-top { display: flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; font-weight: 700; }
 .tt-chip-code { flex: 0 0 auto; white-space: nowrap; font-size: 12px; letter-spacing: -0.01em; }
 .tt-type-pill {
   flex-shrink: 0;
-  height: 15px;
-  padding: 0 5px;
+  height: 16px;
+  padding: 0 4px;
   display: inline-flex;
   align-items: center;
   border-radius: 999px;
   font-size: 9px;
   font-weight: 700;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--type);
   background: color-mix(in srgb, var(--type) 16%, transparent);
 }
 .tt-chip-span { flex-shrink: 0; font-size: 9px; font-weight: 600; color: var(--text-faint); font-variant-numeric: tabular-nums; }
 .tt-chip-marks { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; color: var(--text-faint); }
+/* warning / conflict flag: a small round badge, the reason is in its tooltip (and in the card's tooltip) */
+.tt-chip-flag { display: inline-grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; }
+.tt-chip-flag.is-warn { color: var(--warn); background: var(--warn-soft); }
+.tt-chip-flag.is-bad { color: var(--bad); background: var(--bad-soft); }
+/* the course title: only on a wide card, where there is room for it */
+.tt-chip-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 600; color: var(--text-muted); }
 
 .tt-chip-details { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .tt-chip-line { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 10.5px; color: var(--text-muted); font-weight: 500; }
@@ -708,6 +722,17 @@
 .tt-chip-line.tt-chip-review { color: var(--warn); font-weight: 700; }
 .tt-chip-line.tt-chip-review svg { color: var(--warn); }
 .tt-chip-cont { font-style: italic; color: var(--text-faint); font-size: 10px; }
+
+/* The minimum widths keep a one-period card wide enough for its code and type pill (about 110px per period). */
+@media (max-width: 860px) {
+  .tt-grid { --tt-day-col: 60px; min-width: 860px; }
+}
+@media (max-width: 520px) {
+  .tt-grid { --tt-day-col: 48px; min-width: 850px; border-radius: 12px; }
+  .tt-day-full { display: none; }
+  .tt-day-abbr { font-size: 13px; }
+  .tt-grid-corner { padding: 10px 6px; font-size: 9.5px; letter-spacing: 0.04em; }
+}
 
 /* overflow "+N more" button */
 .tt-cell-more {
@@ -981,48 +1006,13 @@
 
 /* Shown when the selected academic year has no groups at all. */
 
-/* ── Level timetable vs Group timetable ──────────────────────────────────── */
-.tt-viewswitch {
-  display: inline-flex;
-  padding: 3px;
-  gap: 2px;
-  border-radius: 10px;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-}
-.tt-viewswitch button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 12px;
-  border: none;
-  border-radius: 7px;
-  background: none;
-  color: var(--text-muted);
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.12s, color 0.12s;
-}
-.tt-viewswitch button:hover { color: var(--text); }
-.tt-viewswitch button.on { background: var(--accent); color: var(--accent-text, #fff); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); }
-.tt-vl-short { display: none; }
-.tt-viewswitch button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-
 @media (max-width: 720px) {
   .tt-topbar { padding: 10px 14px 8px; }
-  .tt-vl-full { display: none; }
-  .tt-vl-short { display: inline; }
   .tt-topbar-spacer { display: none; }
   .tt-topbar-actions { width: 100%; }
-  .tt-field { flex: 1 1 140px; }
-  .tt-select { flex: 1; min-width: 0; }
 }
 @media (max-width: 520px) {
   .tt-topbar-actions { justify-content: flex-start; }
-  .tt-field { flex-basis: 100%; }
-  .tt-select { flex: 1; }
   .tt-action span { display: none; }
   .tt-action { padding: 0 10px; }
   /* A bottom sheet: anchored to the screen, so it is always in view whatever the page has scrolled to. */
@@ -1034,9 +1024,9 @@
 .tt-shared-tag {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  height: 14px;
-  padding: 0 5px;
+  gap: 3px;
+  height: 16px;
+  padding: 0 6px;
   border-radius: 999px;
   font-size: 9px;
   font-weight: 700;
@@ -1046,22 +1036,6 @@
 }
 
 
-.tt-lecture-hint {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-  margin-bottom: 8px;
-  padding: 9px 11px;
-  border-radius: 9px;
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--text-muted);
-  background: color-mix(in srgb, var(--lecture) 8%, var(--surface));
-  border: 1px solid color-mix(in srgb, var(--lecture) 30%, var(--border));
-}
-.tt-lecture-hint svg { color: var(--lecture); flex-shrink: 0; }
-.tt-lecture-hint span { flex: 1 1 160px; }
 
 /* Non-blocking note when the year has no groups yet, and the marker on lectures waiting for groups. */
 
@@ -1078,19 +1052,19 @@
   justify-content: center;
   gap: 2px;
   padding: 6px 10px;
-  border-radius: 8px;
+  border-radius: 10px;
   overflow: hidden;
   font-size: 11px;
   line-height: 1.3;
   color: var(--text);
-  border: 2px solid var(--accent);
-  background: color-mix(in srgb, var(--accent) 22%, var(--surface));
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
-  animation: ttPreviewIn 0.08s ease-out;
+  border: 1.5px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, var(--surface));
+  box-shadow: 0 12px 26px -10px rgba(0, 0, 0, 0.45);
+  animation: ttPreviewIn 0.12s ease-out;
 }
-.tt-drop-preview.ok   { border-color: var(--ok);   background: color-mix(in srgb, var(--ok) 20%, var(--surface)); }
-.tt-drop-preview.warn { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 20%, var(--surface)); }
-.tt-drop-preview.bad  { border-color: var(--bad);  background: color-mix(in srgb, var(--bad) 18%, var(--surface)); }
+.tt-drop-preview.ok   { border-color: var(--ok);   background: color-mix(in srgb, var(--ok) 16%, var(--surface)); }
+.tt-drop-preview.warn { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 16%, var(--surface)); }
+.tt-drop-preview.bad  { border-color: var(--bad);  background: color-mix(in srgb, var(--bad) 14%, var(--surface)); border-style: dashed; }
 .tt-drop-preview-title { font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tt-drop-preview-sub { color: var(--text-muted); white-space: nowrap; }
 .tt-drop-preview-detail { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1099,8 +1073,6 @@
 .tt-drop-preview.bad .tt-drop-preview-detail { color: var(--bad); }
 @keyframes ttPreviewIn { from { opacity: 0; transform: scale(0.98); } to { opacity: 1; transform: scale(1); } }
 
-/* Status label inside a cell: only for busy / check, small and out of the way. */
-.tt-cell-status-badge { font-size: 9px; letter-spacing: 0.03em; text-transform: uppercase; opacity: 0.85; }
 
 /* ── Slim, dismissible notice and the hover help beside the view switch ───────────────────────── */
 .tt-banner {
@@ -1127,3 +1099,242 @@
 
 /* ── Add group (from the timetable) ─────────────────────────────────────────────────────────── */
 .agd-chip { padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--text); background: var(--surface); border: 1px solid var(--border); }
+
+/* ── Program tabs ─────────────────────────────────────────────────────────────
+   Like the sheet tabs of a workbook: a strip above the header, the active tab joined to the header below it
+   (same surface, no border between), the others sunk into the page background. */
+.tt-tabs {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  padding: 8px 20px 0;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.tt-tabs::-webkit-scrollbar { display: none; }
+.tt-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 18px;
+  margin-bottom: -1px;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 10px 10px 0 0;
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.2s ease, color 0.2s ease, height 0.2s ease;
+}
+.tt-tab svg { color: var(--text-faint); transition: color 0.2s ease; }
+.tt-tab:hover { color: var(--text); background: color-mix(in srgb, var(--surface-2) 70%, var(--surface)); }
+.tt-tab.on {
+  height: 42px;
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--text);
+  font-weight: 700;
+  cursor: default;
+}
+.tt-tab.on svg { color: var(--accent); }
+.tt-tab-full { font-size: 12px; font-weight: 500; color: var(--text-faint); }
+.tt-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.tt-nogroups-note { font-size: 12px; }
+
+@media (max-width: 720px) {
+  .tt-tabs { padding: 8px 14px 0; }
+  .tt-tab { padding: 0 14px; }
+  .tt-tab-full { display: none; }
+}
+
+/* The active tab's marker: one bar that slides from tab to tab. */
+.tt-tab-ind {
+  position: absolute;
+  top: 8px;
+  left: 0;
+  height: 3px;
+  border-radius: 10px 10px 0 0;
+  background: var(--accent);
+  pointer-events: none;
+  transition: transform 0.24s cubic-bezier(0.3, 0.7, 0.2, 1), width 0.24s cubic-bezier(0.3, 0.7, 0.2, 1);
+}
+
+/* ── Filter bar: Level | Group in one rounded control, Add group beside it ──────── */
+.tt-topbar-sub { align-items: center; }
+.tt-filterbar {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-width: 0;
+  padding: 2px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface-2) 70%, var(--surface));
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.tt-filterbar:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--border-strong)); }
+.tt-filterbar:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+.tt-filter-divider { width: 1px; align-self: stretch; margin: 8px 2px; background: var(--border-strong); flex-shrink: 0; }
+.tt-filter-note { padding: 0 14px; font-size: 12.5px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tt-addgroup { height: 38px; border-radius: 12px; padding: 0 15px; transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease; }
+
+/* ── Motion: short and quiet ────────────────────────────────────────────────── */
+/* Applied to the sidebar list and the grid, keyed by program/level/group: it plays when the selection changes, not on data refreshes. */
+.tt-fade { animation: ttFade 0.2s ease-out both; }
+@keyframes ttFade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.tt-action { transition-property: background-color, color, border-color; transition-duration: 0.15s; }
+
+@media (max-width: 720px) {
+  .tt-topbar-spacer { display: block; }
+  .tt-topbar-actions { width: auto; }
+  .tt-filterbar { max-width: 100%; }
+  .fs-value { max-width: 130px; }
+  .fs-hint { display: none; }
+}
+@media (max-width: 520px) {
+  .tt-topbar-sub { gap: 8px; }
+  .tt-filterbar { flex: 1 1 100%; }
+  .tt-filterbar .fs:last-of-type { flex: 1; }
+  .tt-filterbar .fs-btn { width: 100%; }
+  .tt-addgroup-wrap { flex: 1 1 100%; }
+  .tt-addgroup-wrap .tt-addgroup { width: 100%; justify-content: center; }
+}
+
+/* ── The picture that follows the pointer while dragging (see dragGhost.ts); it is only ever off-screen when created ───── */
+.tt-ghost {
+  position: fixed;
+  top: -300px;
+  left: -300px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px 7px 14px;
+  border-radius: 10px;
+  font-size: 12px;
+  color: var(--text);
+  white-space: nowrap;
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--type) 45%, var(--border));
+  box-shadow: inset 3px 0 0 var(--type);
+  pointer-events: none;
+}
+.tt-ghost strong { font-weight: 700; }
+.tt-ghost-type { font-size: 10px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--type); }
+.tt-ghost-detail { color: var(--text-muted); }
+
+@media (prefers-reduced-motion: reduce) {
+  .tt-chip, .tt-cell, .tt-subcell, .tt-cell.drop-available:empty::after { transition: none; }
+  .tt-chip:hover { transform: none; }
+  .tt-drop-preview { animation: none; }
+  .tt-fade { animation: none; }
+  .tt-tab-ind, .tt-tab, .tt-tab svg, .tt-action, .tt-filterbar, .tt-addgroup { transition: none; }
+}
+
+/* ── Phones and small tablets: the page flows and the document scrolls, the grid scrolls sideways inside its own pane ───── */
+@media (max-width: 760px) {
+  .tt-page { height: auto; overflow: visible; }
+  .tt-body { flex: none; min-height: auto; overflow: visible; grid-template-columns: minmax(0, 1fr); }   /* minmax(0, …): a plain 1fr would not shrink below the grid's own width */
+  .tt-main { overflow: visible; min-width: 0; }
+  .tt-grid-wrap { flex: none; padding: 12px 12px 20px; }
+}
+
+
+/* ── Lecture Splitting ─────────────────────────────────────────────────────────────────────────────────────── */
+.tt-split-btn { position: relative; }
+.tt-split-badge { display: inline-grid; place-items: center; min-width: 17px; height: 17px; padding: 0 5px; margin-left: 2px; border-radius: 999px; background: var(--warn); color: var(--bg); font-size: 10px; font-weight: 800; }
+.ucard-batch-badge { padding: 1px 7px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 10px; font-weight: 700; white-space: nowrap; max-width: 110px; overflow: hidden; text-overflow: ellipsis; }
+.ucard-attention { display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; font-weight: 600; color: var(--warn); }
+.ucard-attention .status-dot { background: var(--warn); }
+.tt-lec-tag { flex-shrink: 0; padding: 0 4px; border-radius: 4px; background: var(--accent-soft); color: var(--accent); font-size: 9px; font-weight: 800; line-height: 14px; }
+.tt-lec-tag.is-diff { background: var(--warn-soft); color: var(--warn); }
+.tt-split-notices { display: flex; flex-direction: column; gap: 6px; padding: 0 0 8px; }
+.tt-split-notice { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border: 1px solid color-mix(in srgb, var(--warn) 40%, var(--border)); border-radius: var(--radius); background: var(--warn-soft); font-size: 12px; line-height: 1.4; }
+.tt-split-notice > svg { color: var(--warn); flex-shrink: 0; margin-top: 2px; }
+.tt-split-notice button { margin-top: 4px; }
+.tt-extras { margin-top: 8px; border-top: 1px dashed var(--border); padding-top: 8px; }
+.tt-extras > summary { cursor: pointer; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); padding: 2px 0 8px; }
+.tt-extras > .tt-extras-list { display: flex; flex-direction: column; gap: 8px; }
+.pp-groups { display: flex; flex-wrap: wrap; gap: 6px; }
+.pp-group { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.pp-group.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.pp-group.planned:not(.on) { border-style: dashed; }
+.pp-group:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ── Narrowing the "To schedule" list: type buttons and a search ─────────────── */
+.tt-cardfilter { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.tt-cardfilter-types { display: flex; flex-wrap: wrap; gap: 4px; padding: 3px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); }
+.tt-cardfilter-type { flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 26px; padding: 0 8px; border: 0; border-radius: 7px; font: inherit; font-size: 12px; font-weight: 600; color: var(--text-muted); background: transparent; cursor: pointer; transition: background-color 0.12s, color 0.12s; }
+.tt-cardfilter-type:hover { color: var(--text); }
+.tt-cardfilter-type.is-on { color: var(--text); background: var(--surface); box-shadow: 0 0 0 1px var(--border-strong); }
+.tt-cardfilter-type:focus-visible, .tt-cardfilter-clear:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tt-cardfilter-n { min-width: 16px; padding: 0 4px; border-radius: 999px; font-size: 10.5px; line-height: 16px; text-align: center; color: var(--text-faint); background: color-mix(in srgb, var(--text) 8%, transparent); }
+.tt-cardfilter-type.is-on .tt-cardfilter-n { color: var(--accent); background: var(--accent-soft); }
+.tt-cardfilter-search { display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 9px; border: 1px solid var(--border-strong); border-radius: 9px; background: var(--surface); color: var(--text-faint); }
+.tt-cardfilter-search:focus-within { border-color: var(--accent); }
+.tt-cardfilter-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font: inherit; font-size: 12.5px; color: var(--text); }
+.tt-cardfilter-search input::-webkit-search-cancel-button { display: none; }
+.tt-cardfilter-clear { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; color: var(--text-faint); background: transparent; cursor: pointer; }
+.tt-cardfilter-clear:hover { color: var(--text); background: var(--surface-2); }
+
+/* ── Room for the grid: the header is one row, the hint and legend share a row, the period header stays in view ───────────────
+   The grid is what people work in, so everything above it is kept as thin as it can be. The two header rows flow into one
+   (they wrap back into two when the window is too narrow), the hint and the colour legend sit on a single line, and the
+   Period header sticks to the top while the days scroll underneath it. */
+.tt-topbar { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 8px 20px; }
+.tt-topbar-row { display: contents; }
+.tt-topbar-sub { padding-top: 0; border-top: 0; }
+.tt-title { order: 0; }
+.tt-filterbar { order: 1; }
+.tt-split-btn { order: 2; }
+.tt-addgroup-wrap { order: 3; }
+.tt-topbar-spacer { order: 4; flex: 1 1 0; min-width: 0; }
+.tt-topbar-actions { order: 5; }
+
+.tt-statusbar { padding: 3px 20px; }
+
+.tt-hint-bar { height: 32px; gap: 10px; }
+.tt-hint-bar > span:not(.tt-legend-item) { flex: 1 1 auto; min-width: 0; }
+.tt-legend.tt-legend-inline { height: auto; padding: 0; border: 0; background: transparent; flex-wrap: nowrap; flex-shrink: 0; margin-left: auto; }
+.tt-hint-bar .icon-btn { flex-shrink: 0; }
+
+.tt-grid-wrap { padding: 10px 18px 18px; }
+.tt-grid { overflow: clip; }          /* still rounds the corners, but (unlike hidden) lets the period header stick */
+.tt-grid-header { position: sticky; top: -10px; z-index: 5; }
+
+/* ── "Hide header": the grid gets the whole height ───────────────────────────────────────────────────────────────────────────
+   The tabs, header and status strip live in one container (.tt-chrome) whose height slides to nothing and back (a grid row going
+   from 1fr to 0fr, so no height has to be known). They stay mounted, so their state survives. While it moves, or once it is closed, the
+   inside is clipped; once it has settled open nothing is clipped, so a dropdown or popover opened from the header is never cut off.
+   The thin hint row, which holds the button, stays as a one-line summary of what is on screen. */
+.tt-chrome { display: grid; grid-template-rows: 1fr; flex-shrink: 0; position: relative; z-index: 30; transition: grid-template-rows 0.34s cubic-bezier(0.4, 0, 0.2, 1); }
+.tt-chrome.is-closed { grid-template-rows: 0fr; }
+.tt-chrome-inner { min-height: 0; transition: opacity 0.26s ease 0.06s, transform 0.34s cubic-bezier(0.4, 0, 0.2, 1); }
+.tt-chrome.is-moving > .tt-chrome-inner, .tt-chrome.is-closed > .tt-chrome-inner { overflow: hidden; }
+.tt-chrome.is-closed > .tt-chrome-inner { opacity: 0; transform: translateY(-14px); visibility: hidden; transition: opacity 0.18s ease, transform 0.34s cubic-bezier(0.4, 0, 0.2, 1), visibility 0s linear 0.34s; }
+
+.tt-compact-btn { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 28px; height: 24px; padding: 0; border: 1px solid var(--border); border-radius: 8px; color: var(--text-muted); background: var(--surface); cursor: pointer; transition: color 0.15s, background-color 0.15s, border-color 0.15s, transform 0.15s; }
+.tt-compact-btn svg { transition: transform 0.34s cubic-bezier(0.4, 0, 0.2, 1); }
+.tt-compact-btn.is-closed svg { transform: rotate(180deg); }
+.tt-compact-btn:hover { color: var(--text); border-color: var(--border-strong); background: var(--surface-2); }
+.tt-compact-btn:active { transform: scale(0.92); }
+.tt-compact-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tt-compact-btn.is-closed { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); background: var(--accent-soft); }
+
+.tt-compact-summary { flex: 0 1 auto !important; min-width: 0; font-size: 12px; font-weight: 500; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; animation: tt-summary-in 0.32s cubic-bezier(0.4, 0, 0.2, 1) both; }
+.tt-compact-summary strong { color: var(--text); font-weight: 700; }
+.tt-compact-summary em { font-style: normal; font-weight: 600; color: var(--warn); }
+@keyframes tt-summary-in { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .tt-chrome, .tt-chrome-inner, .tt-chrome.is-closed > .tt-chrome-inner, .tt-compact-btn svg { transition: none; }
+  .tt-compact-summary { animation: none; }
+}

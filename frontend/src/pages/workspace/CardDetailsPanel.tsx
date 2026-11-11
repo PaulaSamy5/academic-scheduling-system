@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, BookOpen, Check, CalendarPlus, FlaskConical, Info, Plus, Presentation, Search, UserPlus, Users, X } from 'lucide-react'
 import { api, errorMessage } from '../../api/client'
 import { keys, useStaff } from '../../api/hooks'
+import AvailabilityBadge from '../../components/AvailabilityBadge'
 import { canTeach, durationLabel, minutesFor, type Course, type Offering, type Session, type Term } from '../../api/types'
 import { defaultStaffFor } from './draft'
 import type { UnscheduledItem } from './UnscheduledCard'
@@ -67,7 +68,7 @@ export default function CardDetailsPanel({ item, offering, term, course, session
 
   // ── staff ─────────────────────────────────────────────────────────────────────────────────────
   const team = useMemo(() => offering.staff.filter((s) => s.isActive && canTeach(s.role, item.type)), [offering.staff, item.type])
-  const offeringDefault = useMemo(() => defaultStaffFor(offering, item.type), [offering, item.type])
+  const offeringDefault = useMemo(() => defaultStaffFor(offering, item.type, item.groups.map((g) => g.id)), [offering, item.type, item.groups])
   const chosen = staffOverride ?? offeringDefault
   const source: 'session' | 'offering' | 'none' = staffOverride ? 'session' : offeringDefault.length > 0 ? 'offering' : 'none'
   const [query, setQuery] = useState('')
@@ -127,14 +128,14 @@ export default function CardDetailsPanel({ item, offering, term, course, session
         <div className="cdp-head">
           <span className="cdp-icon"><TypeIcon size={20} /></span>
           <div className="cdp-title-wrap">
-            <h2 id="cdp-title" className="cdp-title">{item.courseCode} <span className="cdp-pill">{item.type}</span></h2>
+            <h2 id="cdp-title" className="cdp-title">{item.courseCode} <span className="cdp-pill">{item.type}</span>{item.batch && <span className="cdp-pill">{item.batch.label}</span>}</h2>
             <p className="cdp-sub">{item.courseName}</p>
           </div>
           <button className="cdp-close" aria-label="Close" onClick={onClose}><X size={16} /></button>
         </div>
 
         <div className="cdp-body">
-          <div className="cdp-status"><span className="status-dot" /> Not scheduled yet · <span className="cdp-muted">{groupText}</span></div>
+          <div className="cdp-status"><span className="status-dot" /> {item.isExtraSlot && item.batch ? `Another weekly session for ${item.batch.label}` : 'Not scheduled yet'} · <span className="cdp-muted">{groupText}</span></div>
 
           {/* Duration */}
           <section className="cdp-section">
@@ -190,6 +191,7 @@ export default function CardDetailsPanel({ item, offering, term, course, session
                         <span className="cdp-check">{on && <Check size={12} />}</span>
                         <span className="cdp-person-name">{s.fullName}</span>
                         {s.isPrimaryDoctor && <span className="cdp-tag">Primary</span>}
+                        {(() => { const m = allStaff.find((x) => x.id === s.staffId); return m ? <AvailabilityBadge staff={m} compact /> : null })()}
                       </button>
                     )
                   })}

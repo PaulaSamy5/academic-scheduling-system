@@ -52,6 +52,10 @@ public sealed record PlacementCandidate
     /// predates the rule is only reported (Info), never rejected or rewritten.</summary>
     public bool DurationIsNew { get; init; } = true;
 
+    /// <summary>The day the session is saved on, for an existing session; null for a new one. A session that stays on its
+    /// saved day is only warned about when it falls outside confirmed availability, never rejected (R-STF-17).</summary>
+    public TeachingDay? SavedDay { get; init; }
+
     /// <summary>Whether the course has this session's type among its teaching components (R-CRS-08).</summary>
     public bool TypeIsOffered { get; init; } = true;
 
@@ -70,9 +74,16 @@ public sealed record ScheduledSession(
     IReadOnlyList<int> StaffIds,
     IReadOnlyList<AudienceScope>? Cohorts = null);
 
-public sealed record GroupFacts(int GroupId, string DisplayName, int AcademicYearId, int? StudentCount, bool IsArchived);
+public sealed record GroupFacts(int GroupId, string DisplayName, int AcademicYearId, int? StudentCount, bool IsArchived, int? ProgramId = null, int? Level = null);
 
-public sealed record StaffFacts(int StaffId, string Name, bool IsActive);
+/// <summary>A staff member as the engine sees it. Availability defaults to "not set" (unrestricted for full-time staff).</summary>
+public sealed record StaffFacts(
+    int StaffId,
+    string Name,
+    bool IsActive,
+    EmploymentType Employment = EmploymentType.FullTime,
+    AvailabilityStatus Availability = AvailabilityStatus.NotSet,
+    IReadOnlyList<TeachingDay>? AvailableDays = null);
 
 public sealed record RoomFacts(int RoomId, string Code, RoomType Type, bool IsActive);
 
@@ -166,6 +177,10 @@ public static class IssueCodes
     public const string StaffInactiveAssigned = "StaffInactiveAssigned";
     public const string StaffOverlap = "StaffOverlap";
     public const string StaffPending = "StaffPending";
+    public const string StaffAvailabilityNotSet = "StaffAvailabilityNotSet";
+    public const string StaffOutsideProvisionalDays = "StaffOutsideProvisionalDays";
+    public const string StaffUnavailableDay = "StaffUnavailableDay";
+    public const string StaffOutsideConfirmedDays = "StaffOutsideConfirmedDays";
     public const string GroupOverlap = "GroupOverlap";
     public const string SplitCapacityExceeded = "SplitCapacityExceeded";
     public const string SplitCapacityUnverified = "SplitCapacityUnverified";

@@ -22,4 +22,7 @@ public class CourseYearStaff
 
     /// <summary>What this assignment covers: Lecture for a Doctor; Tutorial and/or Lab for a TA.</summary>
     public TeachingComponents Components { get; set; }
+
+    /// <summary>The Groups of that year this person is responsible for (R-STF-19). A TA has at most one; a Doctor any number.</summary>
+    public List<CourseYearStaffGroup> Groups { get; set; } = [];
 }

@@ -1,4 +1,5 @@
 using CourseScheduling.Api.Features.AcademicYears;
+using CourseScheduling.Api.Features.LectureSplitting;
 using CourseScheduling.Domain;
 using CourseScheduling.Domain.Scheduling;
 
@@ -16,7 +17,8 @@ public sealed record SessionDraft(
     string? SplitLabel,
     IReadOnlyList<SessionGroupInput> Groups,
     IReadOnlyList<int> OfferingStaffIds,
-    RoomAssignment RoomStatus = RoomAssignment.Confirmed);   // Tba: RoomId stays null on purpose (R-ROOM-07); NeedsReview: RoomId is provisional (R-ROOM-08)
+    RoomAssignment RoomStatus = RoomAssignment.Confirmed,   // Tba: RoomId stays null on purpose (R-ROOM-07); NeedsReview: RoomId is provisional (R-ROOM-08)
+    int? LectureBatchId = null);                            // Lecture Splitting: set on a new session to link it; on an update null means "unchanged" (a link is only changed through its own endpoint)
 
 public sealed record SessionGroupInput(int GroupId, Participation Participation, int? PartStudentCount);
 
@@ -33,7 +35,10 @@ public sealed record StaffOptionDto(
     bool IsPrimaryDoctor,
     bool IsActive,
     bool CanTeachType,
-    bool IsBusy);
+    bool IsBusy,
+    EmploymentType EmploymentType,
+    AvailabilityStatus AvailabilityStatus,
+    IReadOnlyList<TeachingDay> AvailableDays);
 
 public sealed record PlacementCheckDto(
     bool IsAllowed,
@@ -71,9 +76,13 @@ public sealed record SessionDto(
     IReadOnlyList<SessionGroupDto> Groups,
     IReadOnlyList<SessionStaffDto> Staff,
     bool IsStaffPending,
-    IReadOnlyList<SchedulingIssue> Issues);
+    IReadOnlyList<SchedulingIssue> Issues,
+    SessionLectureBatchDto? LectureBatch = null);
 
 public sealed record TimetableDto(TermDto Term, IReadOnlyList<SessionDto> Sessions);
 
 /// <summary>A saved session whose length differs from R-SES-12. Reported only; never changed automatically.</summary>
 public sealed record DurationIssueDto(int SessionId, string CourseCode, SessionType Type, TeachingDay Day, int StartPeriod, int ActualPeriods, int ExpectedPeriods, string HowToFix);
+
+/// <summary>What filling TBA sessions from the staff-to-group links did (R-STF-19): how many got staff, and which stayed TBA and why.</summary>
+public sealed record StaffFillResult(int Filled, IReadOnlyList<string> Skipped);

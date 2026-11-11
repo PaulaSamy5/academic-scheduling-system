@@ -59,6 +59,18 @@ public enum EmploymentType
     PartTime = 1,
 }
 
+/// <summary>
+/// How far a staff member's teaching days are known (R-STF-17, amended 2026-11-03). NotSet = no days recorded. Provisional =
+/// days taken from evidence such as the published timetable, not confirmed with the person: a session outside them is only
+/// warned about. Confirmed = days agreed with the person: a new session outside them is rejected.
+/// </summary>
+public enum AvailabilityStatus
+{
+    NotSet = 0,
+    Provisional = 1,
+    Confirmed = 2,
+}
+
 /// <summary>How a Group attends a Session: the whole Group, or a temporary split (part) of it (R-SPL-01).</summary>
 public enum Participation
 {

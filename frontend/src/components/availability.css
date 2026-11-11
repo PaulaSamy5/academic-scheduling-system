@@ -1,0 +1,73 @@
+/* Staff availability badge and the day editor of the staff dialog (R-STF-17). Theme tokens only, so dark and light both work. */
+.avail-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.avail-badge svg { flex-shrink: 0; }
+.avail-days { font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
+.avail-label + .avail-days::before { content: '·'; margin-right: 5px; opacity: 0.6; }
+.avail-provisional { color: var(--warn); background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 30%, transparent); }
+.avail-confirmed { color: var(--ok); background: var(--ok-soft); border-color: color-mix(in srgb, var(--ok) 30%, transparent); }
+.avail-attention { color: var(--bad); background: var(--bad-soft); border-color: color-mix(in srgb, var(--bad) 30%, transparent); }
+.avail-none { color: var(--text-faint); background: var(--surface-2); border-color: var(--border); }
+.avail-compact { padding: 1px 6px; font-size: 10.5px; gap: 4px; }
+
+/* ── Day editor ─────────────────────────────────────────────────────────── */
+.avail-editor { display: flex; flex-direction: column; gap: 10px; }
+.avail-days-row { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.avail-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 8px 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text-muted);
+  font: inherit;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.avail-day strong { font-size: 13px; color: var(--text); }
+.avail-day small { font-size: 10px; letter-spacing: 0.03em; }
+.avail-day:hover { border-color: var(--accent); }
+.avail-day[aria-pressed='true'] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.avail-day[aria-pressed='true'] strong { color: var(--accent); }
+.avail-day:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.avail-status-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.avail-seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border); }
+.avail-seg button {
+  height: 28px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 7px;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.avail-seg button[aria-checked='true'] { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
+.avail-seg button:disabled { cursor: default; opacity: 0.5; }
+.avail-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.avail-help { margin: 0; font-size: 12px; line-height: 1.5; color: var(--text-muted); }
+.avail-help strong { color: var(--text); }
+
+@media (max-width: 520px) {
+  .avail-days-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .avail-day, .avail-seg button { transition: none; }
+}

@@ -1,13 +1,16 @@
-import { useMemo, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import { AlertTriangle, Check, CheckCircle2, Info, Star, UsersRound, X } from 'lucide-react'
 import { api } from '../../api/client'
-import { keys, useApiMutation, useStaff } from '../../api/hooks'
-import { COMPONENT_LABEL, typesOffered, type Course, type CourseYearStaff, type SaveToTermResult, type SessionType, type StaffRole, type Term, type YearStaff } from '../../api/types'
+import { useQueries } from '@tanstack/react-query'
+import { keys, useApiMutation, useGroups, usePrograms, useSections, useStaff, useYears } from '../../api/hooks'
+import { COMPONENT_LABEL, typesOffered, type Course, type CourseYearStaff, type Group, type Offering, type SaveToTermResult, type SessionType, type StaffRole, type Term, type YearStaff } from '../../api/types'
 import StaffCombobox, { initialsOf } from '../../components/StaffCombobox'
 import { ErrorNotice, Modal } from '../../components/ui'
 import { chooseComponent, excludedComponents, needingDecision, partlyExcluded, supportedComponents, toSavePayload } from './staffComponents'
 import { addDoctorEntry, hasNoPrimary, removeDoctorEntry, togglePrimary } from './primaryDoctor'
 import { summariseSave } from './reuseTerms'
+import GroupLinkEditor from './GroupLinkEditor'
+import { addGroups, addTaGroups, groupsOf, linkSignature, removeGroup, scopeToAudience } from './groupLinks'
 import './course-staff.css'
 
 interface Entry {
@@ -18,9 +21,11 @@ interface Entry {
   isActive: boolean
   isPrimary: boolean
   components: SessionType[]
+  /** The Groups this person is responsible for (R-STF-19): a TA one, a Doctor any number. */
+  groupIds: number[]
 }
 
-const fromYearStaff = (s: YearStaff): Entry => ({ staffId: s.staffId, fullName: s.fullName, email: s.email, role: s.role, isActive: s.isActive, isPrimary: s.isPrimaryDoctor, components: s.components })
+const fromYearStaff = (s: YearStaff): Entry => ({ staffId: s.staffId, fullName: s.fullName, email: s.email, role: s.role, isActive: s.isActive, isPrimary: s.isPrimaryDoctor, components: s.components, groupIds: s.groupIds ?? [] })
 
 /**
  * Who teaches one course in one academic year (R-STF-18): Doctors for the Lecture and TAs for each Tutorial / Section and Lab the
@@ -38,6 +43,22 @@ export default function CourseStaffDialog({ course, year, term, record, onClose 
   onClose: () => void
 }) {
   const { data: allStaff = [] } = useStaff()
+  const { data: yearGroups = [] } = useGroups(year.id)
+  const { data: programs = [] } = usePrograms()
+  const { data: sections = [] } = useSections(year.id)
+  // The course is only for its own audience, so the Group picker offers that audience's groups and skips the questions it answers. The
+  // audience is read from the course's offerings in every term of this year (the yearly staff covers all of them).
+  const { data: years = [] } = useYears()
+  const termIds = years.find((y) => y.id === year.id)?.terms.map((t) => t.id) ?? (term ? [term.id] : [])
+  const offeringQueries = useQueries({ queries: termIds.map((id) => ({ queryKey: keys.offerings(id), queryFn: () => api.get<Offering[]>(`/api/terms/${id}/offerings`) })) })
+  const courseAudiences = offeringQueries.flatMap((q) => (q.data ?? []).filter((o) => o.courseId === course.id).flatMap((o) => o.audiences))
+  const audienceKey = JSON.stringify(courseAudiences.map((a) => [a.programId, a.level, a.sectionId, a.specializationId]))
+  const { data: audienceData, scoped } = useMemo(() => scopeToAudience({ programs, sections, groups: yearGroups }, courseAudiences), [programs, sections, yearGroups, audienceKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  const scopeNote = scoped
+    ? `Showing only the groups ${course.code} is offered to.`
+    : `${course.code} is not offered in ${year.label} yet, so every group of the year is shown. Set its audience under Courses & teaching.`
+  // Why the last Group choice for a person was refused (another TA already has it), shown under that person.
+  const [linkNotice, setLinkNotice] = useState<{ staffId: number; text: string } | null>(null)
   const initial = useMemo(() => record?.staff ?? [], [record])
   const recognized = record?.source === 'recognized'
   const [entries, setEntries] = useState<Entry[]>(() => initial.map(fromYearStaff))
@@ -69,7 +90,7 @@ export default function CourseStaffDialog({ course, year, term, record, onClose 
     const s = allStaff.find((x) => x.id === id)
     if (!s) return
     // A Doctor is never made primary for the person, not even the first one: only the star does that.
-    setEntries((prev) => addDoctorEntry(prev, { staffId: s.id, fullName: s.fullName, email: s.email, role: s.role, isActive: s.isActive, isPrimary: false, components: ['Lecture'] }))
+    setEntries((prev) => addDoctorEntry(prev, { staffId: s.id, fullName: s.fullName, email: s.email, role: s.role, isActive: s.isActive, isPrimary: false, components: ['Lecture'], groupIds: [] }))
   }
   const removeDoctor = (staffId: number) => {
     const { entries: next, removedPrimary: gone } = removeDoctorEntry(entries, staffId)
@@ -85,7 +106,7 @@ export default function CourseStaffDialog({ course, year, term, record, onClose 
     if (!s) return
     setEntries((prev) => prev.some((e) => e.staffId === id)
       ? prev.map((e) => (e.staffId === id && !e.components.includes(type) ? { ...e, components: [...e.components, type] } : e))
-      : [...prev, { staffId: s.id, fullName: s.fullName, email: s.email, role: s.role, isActive: s.isActive, isPrimary: false, components: [type] }])
+      : [...prev, { staffId: s.id, fullName: s.fullName, email: s.email, role: s.role, isActive: s.isActive, isPrimary: false, components: [type], groupIds: [] }])
   }
   const removeTa = (staffId: number, type: SessionType) => setEntries((prev) => prev.flatMap((e) => {
     if (e.staffId !== staffId) return [e]
@@ -96,6 +117,18 @@ export default function CourseStaffDialog({ course, year, term, record, onClose 
   // For a TA whose saved components are all unusable here: give exactly the chosen one (the unusable ones are not carried along).
   const chooseTa = (staffId: number, type: SessionType) => setEntries((prev) => prev.map((e) => (e.staffId === staffId ? chooseComponent(e, type, courseTypes) : e)))
   const removeEntry = (staffId: number) => setEntries((prev) => prev.filter((e) => e.staffId !== staffId))
+
+  // ── the Groups each teacher is responsible for (R-STF-19) ───────────────
+  const pickTaGroups = (staffId: number, groups: Group[]) => {
+    const { entries: next, refused } = addTaGroups(entries, staffId, groups.map((g) => g.id))
+    setEntries(next)
+    if (refused.length === 0) { setLinkNotice(null); return }
+    const names = refused.map((id) => yearGroups.find((g) => g.id === id)?.displayName ?? `#${id}`)
+    const holder = entries.find((e) => e.staffId !== staffId && e.role === 'TeachingAssistant' && e.groupIds.includes(refused[0]))
+    setLinkNotice({ staffId, text: `${names.join(', ')} already ${names.length === 1 ? 'has' : 'have'} a TA${holder ? ` (${holder.fullName})` : ''}, so ${names.length === 1 ? 'it was' : 'they were'} not added. A group has one TA for each of Tutorial and Lab.` })
+  }
+  const pickDoctorGroups = (staffId: number, groups: Group[]) => { setLinkNotice(null); setEntries((prev) => addGroups(prev, staffId, groups.map((g) => g.id))) }
+  const dropGroup = (staffId: number, group: Group) => { setLinkNotice(null); setEntries((prev) => removeGroup(prev, staffId, group.id)) }
 
   // ── saving ──────────────────────────────────────────────────────────────
   const save = useApiMutation(
@@ -116,10 +149,16 @@ export default function CourseStaffDialog({ course, year, term, record, onClose 
     await save.mutateAsync(undefined)
     setStage('saved')
   }
+  const filled = (result?.offerings ?? []).filter((o) => (o.sessionsFilled ?? 0) > 0)
+  const leftTba = (result?.offerings ?? []).flatMap((o) => o.sessionsLeftTba ?? [])
   const summary = result && term ? summariseSave(course.code, term.label, result.offerings.map((o) => ({ ...o, differs: o.differs, skipped: o.skipped }))) : null
 
   // Staff recognised from the offerings are only a starting point until saved, so saving them is a change in itself.
-  const changed = useMemo(() => JSON.stringify(entries.map((e) => [e.staffId, e.isPrimary, [...e.components].sort()]).sort()) !== JSON.stringify(initial.map(fromYearStaff).map((e) => [e.staffId, e.isPrimary, [...e.components].sort()]).sort()), [entries, initial])
+  const changed = useMemo(
+    () => JSON.stringify(entries.map((e) => [e.staffId, e.isPrimary, [...e.components].sort()]).sort()) !== JSON.stringify(initial.map(fromYearStaff).map((e) => [e.staffId, e.isPrimary, [...e.components].sort()]).sort())
+      || linkSignature(entries) !== linkSignature(initial.map(fromYearStaff)),
+    [entries, initial],
+  )
   // Leaving out a component the course does not have is itself a change the person confirms by pressing Save.
   const dirty = recognized || changed || excluded.length > 0
 
@@ -146,6 +185,18 @@ export default function CourseStaffDialog({ course, year, term, record, onClose 
               <span>The staff are saved for {year.label}. A new offering of {course.code} starts with them.</span>
             </div>
           )}
+        {filled.length > 0 && (
+          <div className="cp-note cp-note-info" role="status">
+            <CheckCircle2 size={15} />
+            <span>{filled.reduce((n, o) => n + (o.sessionsFilled ?? 0), 0)} session(s) that had no staff now have the teacher responsible for their group.</span>
+          </div>
+        )}
+        {leftTba.length > 0 && (
+          <div className="cp-note cp-note-warn" role="status">
+            <AlertTriangle size={15} />
+            <span>{leftTba.length} session(s) stayed without staff, because adding the teacher would break a rule: {leftTba.slice(0, 3).join(' · ')}{leftTba.length > 3 ? ` · and ${leftTba.length - 3} more` : ''}</span>
+          </div>
+        )}
         <p className="cs-hint">Other terms and the people already on an offering are not changed.</p>
       </Modal>
     )
@@ -250,7 +301,8 @@ export default function CourseStaffDialog({ course, year, term, record, onClose 
           <p className="cs-hint" role="status">{removedPrimary} was the primary Doctor and was removed. No Doctor is primary now; no one is chosen in their place.</p>
         )}
         {doctors.map((d) => (
-          <div key={d.staffId} className="cs-row">
+          <Fragment key={d.staffId}>
+          <div className="cs-row">
             <span className="cs-avatar" aria-hidden="true">{initialsOf(d.fullName)}</span>
             <span className="cs-who"><strong>{d.fullName}</strong>{d.email && <small>{d.email}</small>}</span>
             {!d.isActive && <span className="cs-flag">Inactive</span>}
@@ -259,6 +311,12 @@ export default function CourseStaffDialog({ course, year, term, record, onClose 
             </button>
             <button type="button" className="cs-remove" aria-label={`Remove ${d.fullName}`} title="Remove" onClick={() => removeDoctor(d.staffId)}><X size={15} /></button>
           </div>
+          <GroupLinkEditor
+            data={audienceData} scopeNote={scopeNote} single={false} who={d.fullName} chosen={groupsOf(d.groupIds, yearGroups)}
+            notice={linkNotice?.staffId === d.staffId ? linkNotice.text : null}
+            onPick={(g) => pickDoctorGroups(d.staffId, [g])} onPickMany={(gs) => pickDoctorGroups(d.staffId, gs)} onRemove={(g) => dropGroup(d.staffId, g)}
+          />
+          </Fragment>
         ))}
         <StaffCombobox options={doctorOptions} placeholder="Add a Doctor — type to search" ariaLabel="Add a Doctor" emptyText={allStaff.some((s) => s.role === 'Doctor') ? 'Every active Doctor is already added' : 'No Doctors in the staff list yet'} onPick={(s) => addDoctor(s.id)} />
       </section>
@@ -276,12 +334,21 @@ export default function CourseStaffDialog({ course, year, term, record, onClose 
             <h3 className="cd-section-label">{COMPONENT_LABEL[t]} TAs <span className={`cs-badge cs-badge-${t.toLowerCase()}`}>{t === 'Tutorial' ? '50 min' : '100 min'}</span></h3>
             {here.length === 0 && <p className="cs-empty">No TA for {COMPONENT_LABEL[t]} yet.</p>}
             {here.map((e) => (
-              <div key={e.staffId} className="cs-row">
+              <Fragment key={e.staffId}>
+              <div className="cs-row">
                 <span className="cs-avatar" aria-hidden="true">{initialsOf(e.fullName)}</span>
                 <span className="cs-who"><strong>{e.fullName}</strong>{e.components.length > 1 && <small>Also teaches {e.components.filter((c) => c !== t).map((c) => (courseTypes.includes(c) ? COMPONENT_LABEL[c] : `${COMPONENT_LABEL[c]} (not on this course, left out when you save)`)).join(', ')}</small>}</span>
                 {!e.isActive && <span className="cs-flag">Inactive</span>}
                 <button type="button" className="cs-remove" aria-label={`Remove ${e.fullName} from ${COMPONENT_LABEL[t]}`} title={`Remove from ${COMPONENT_LABEL[t]}`} onClick={() => removeTa(e.staffId, t)}><X size={15} /></button>
               </div>
+              {taTypes.find((x) => e.components.includes(x)) === t && (
+                <GroupLinkEditor
+                  data={audienceData} scopeNote={scopeNote} single={false} who={e.fullName} chosen={groupsOf(e.groupIds, yearGroups)}
+                  notice={linkNotice?.staffId === e.staffId ? linkNotice.text : null}
+                  onPick={(g) => pickTaGroups(e.staffId, [g])} onPickMany={(gs) => pickTaGroups(e.staffId, gs)} onRemove={(g) => dropGroup(e.staffId, g)}
+                />
+              )}
+              </Fragment>
             ))}
             <StaffCombobox options={options} placeholder={`Add a TA for ${COMPONENT_LABEL[t]} — type to search`} ariaLabel={`Add a TA for ${COMPONENT_LABEL[t]}`} emptyText={allStaff.some((s) => s.role === 'TeachingAssistant') ? 'Every active TA is already added' : 'No TAs in the staff list yet'} onPick={(s) => addTa(s.id, t)} />
           </section>

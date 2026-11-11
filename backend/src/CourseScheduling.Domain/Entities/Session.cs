@@ -25,6 +25,11 @@ public class Session
     /// <summary>Display-only label for a temporary split such as "G1". Never used for identity (R-SPL-04).</summary>
     public string? SplitLabel { get; set; }
 
+    /// <summary>The lecture batch (Lecture Splitting) this session belongs to, or null. Only a Lecture can be linked. The groups that
+    /// actually attend stay in <see cref="Groups"/>; the batch's planned groups are separate, and any difference is shown as drift.</summary>
+    public int? LectureBatchId { get; set; }
+    public LectureBatch? LectureBatch { get; set; }
+
     public DateTime CreatedAtUtc { get; set; }
     public DateTime UpdatedAtUtc { get; set; }
 

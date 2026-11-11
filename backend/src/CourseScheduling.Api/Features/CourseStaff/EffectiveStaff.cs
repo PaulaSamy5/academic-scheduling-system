@@ -8,7 +8,7 @@ namespace CourseScheduling.Api.Features.CourseStaff;
 /// <summary>One course's staff for one academic year as the persisted records really say it (R-STF-18).</summary>
 public sealed class EffectiveAssignment
 {
-    public sealed record Entry(int StaffId, string FullName, string? Email, StaffRole Role, StaffRole CurrentRole, bool IsActive, bool IsPrimary, TeachingComponents Components);
+    public sealed record Entry(int StaffId, string FullName, string? Email, StaffRole Role, StaffRole CurrentRole, bool IsActive, bool IsPrimary, TeachingComponents Components, IReadOnlyList<int>? GroupIds = null);
 
     /// <summary>A person the records identify but whose role on the course they do not settle. Never guessed.</summary>
     public sealed record Pending(int StaffId, string FullName, StaffRole Role, bool IsActive, string Reason, TeachingComponents? Suggested);
@@ -104,7 +104,7 @@ public static class EffectiveStaff
     /// </summary>
     public static async Task<Dictionary<int, EffectiveAssignment>> LoadAsync(SchedulingDbContext db, int academicYearId, CancellationToken ct)
     {
-        var saved = await db.CourseYearStaff.AsNoTracking().Include(x => x.StaffMember).Include(x => x.Course)
+        var saved = await db.CourseYearStaff.AsNoTracking().Include(x => x.StaffMember).Include(x => x.Groups).Include(x => x.Course)
             .Where(x => x.AcademicYearId == academicYearId).ToListAsync(ct);
         var recognized = await RecognizedStaffService.LoadAsync(db, academicYearId, ct);
 
@@ -116,7 +116,7 @@ public static class EffectiveStaff
                 Course = g.First().Course,
                 Kind = "saved",
                 Entries = g.OrderByDescending(x => x.IsPrimaryDoctor).ThenBy(x => x.RoleAtAssignment).ThenBy(x => x.StaffMember.FullName)
-                    .Select(x => new EffectiveAssignment.Entry(x.StaffMemberId, x.StaffMember.FullName, x.StaffMember.Email, x.RoleAtAssignment, x.StaffMember.CurrentRole, x.StaffMember.IsActive, x.IsPrimaryDoctor, x.Components))
+                    .Select(x => new EffectiveAssignment.Entry(x.StaffMemberId, x.StaffMember.FullName, x.StaffMember.Email, x.RoleAtAssignment, x.StaffMember.CurrentRole, x.StaffMember.IsActive, x.IsPrimaryDoctor, x.Components, x.Groups.Select(lg => lg.GroupId).Order().ToList()))
                     .ToList(),
             };
         }

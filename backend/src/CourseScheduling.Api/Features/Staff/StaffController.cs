@@ -22,7 +22,7 @@ public sealed class StaffController(SchedulingDbContext db) : ControllerBase
             .Select(g => new { StaffId = g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.StaffId, x => x.Count, ct);
 
-        var staff = await db.Staff.AsNoTracking().OrderBy(s => s.FullName).ToListAsync(ct);
+        var staff = await db.Staff.AsNoTracking().Include(s => s.AvailableDays).OrderBy(s => s.FullName).ToListAsync(ct);
         return staff.Select(s => ToDto(s, assignmentCounts.GetValueOrDefault(s.Id))).ToList();
     }
 
@@ -55,6 +55,7 @@ public sealed class StaffController(SchedulingDbContext db) : ControllerBase
     {
         var (email, name) = await ValidateAsync(request, null, ct);
         var member = new StaffMember { Email = email, FullName = name, CurrentRole = request.Role, EmploymentType = request.EmploymentType };
+        ApplyAvailability(member, request);
         db.Staff.Add(member);
         await db.SaveChangesAsync(ct);
         return ToDto(member, 0);
@@ -67,13 +68,14 @@ public sealed class StaffController(SchedulingDbContext db) : ControllerBase
     [HttpPut("{id:int}")]
     public async Task<StaffDto> Update(int id, SaveStaffRequest request, CancellationToken ct)
     {
-        var member = await db.Staff.FirstOrDefaultAsync(s => s.Id == id, ct) ?? throw BusinessRuleException.NotFound("Staff member");
+        var member = await db.Staff.Include(s => s.AvailableDays).FirstOrDefaultAsync(s => s.Id == id, ct) ?? throw BusinessRuleException.NotFound("Staff member");
         var (email, name) = await ValidateAsync(request, id, ct);
         member.Email = email;
         member.FullName = name;
         member.CurrentRole = request.Role;
         member.EmploymentType = request.EmploymentType;
         member.IsActive = request.IsActive ?? member.IsActive;
+        ApplyAvailability(member, request);
         await db.SaveChangesAsync(ct);
         var count = await db.SessionStaff.CountAsync(s => s.OfferingStaff.StaffMemberId == id, ct);
         return ToDto(member, count);
@@ -98,6 +100,33 @@ public sealed class StaffController(SchedulingDbContext db) : ControllerBase
         db.Staff.Remove(member);
         await db.SaveChangesAsync(ct);
         return NoContent();
+    }
+
+    /// <summary>
+    /// Availability (R-STF-17) is only changed when the request carries it, so callers that predate it (and the Excel import,
+    /// which never sends it) leave a person's days as they are. Existing sessions are never touched by a change here: they are
+    /// re-checked and show a warning if they now fall outside the days.
+    /// </summary>
+    private static void ApplyAvailability(StaffMember member, SaveStaffRequest request)
+    {
+        if (request.AvailabilityStatus is null && request.AvailableDays is null)
+        {
+            return;
+        }
+
+        var status = request.AvailabilityStatus ?? member.AvailabilityStatus;
+        var days = StaffAvailability.Normalize(request.AvailableDays ?? member.AvailableDays.Select(d => d.Day));
+        if (StaffAvailability.Validate(status, days) is { } error)
+        {
+            throw new BusinessRuleException(error);
+        }
+
+        member.AvailabilityStatus = status;
+        member.AvailableDays.RemoveAll(d => !days.Contains(d.Day));
+        foreach (var day in days.Where(day => member.AvailableDays.All(d => d.Day != day)))
+        {
+            member.AvailableDays.Add(new StaffAvailableDay { Day = day });
+        }
     }
 
     /// <summary>Email is optional (R-STF-04); when given it is still validated and must be unique.</summary>
@@ -420,14 +449,20 @@ public sealed class StaffController(SchedulingDbContext db) : ControllerBase
     }
 
     private static StaffDto ToDto(StaffMember s, int sessionAssignments) =>
-        new(s.Id, s.Email, s.FullName, s.CurrentRole, s.EmploymentType, s.IsActive, sessionAssignments);
+        new(s.Id, s.Email, s.FullName, s.CurrentRole, s.EmploymentType, s.IsActive, sessionAssignments,
+            s.AvailabilityStatus, StaffAvailability.Normalize(s.AvailableDays.Select(d => d.Day)));
 }
 
-public sealed record StaffDto(int Id, string? Email, string FullName, StaffRole Role, EmploymentType EmploymentType, bool IsActive, int SessionAssignments);
+public sealed record StaffDto(
+    int Id, string? Email, string FullName, StaffRole Role, EmploymentType EmploymentType, bool IsActive, int SessionAssignments,
+    AvailabilityStatus AvailabilityStatus, IReadOnlyList<TeachingDay> AvailableDays);
 
 public sealed record EmailCheckResultDto(bool IsAvailable, string? Reason = null);
 
-public sealed record SaveStaffRequest(string? Email, string FullName, StaffRole Role, EmploymentType EmploymentType = EmploymentType.FullTime, bool? IsActive = null);
+/// <summary>AvailabilityStatus / AvailableDays left out (null) keep the person's availability unchanged (R-STF-17).</summary>
+public sealed record SaveStaffRequest(
+    string? Email, string FullName, StaffRole Role, EmploymentType EmploymentType = EmploymentType.FullTime, bool? IsActive = null,
+    AvailabilityStatus? AvailabilityStatus = null, IReadOnlyList<TeachingDay>? AvailableDays = null);
 
 public sealed record StaffImportRowDto(
     int RowNumber,

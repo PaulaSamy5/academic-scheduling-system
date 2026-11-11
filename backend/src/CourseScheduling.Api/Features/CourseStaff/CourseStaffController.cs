@@ -1,4 +1,6 @@
 using CourseScheduling.Api.Common;
+using CourseScheduling.Api.Features.Groups;
+using CourseScheduling.Api.Features.Scheduling;
 using CourseScheduling.Domain;
 using CourseScheduling.Domain.Entities;
 using CourseScheduling.Infrastructure;
@@ -16,7 +18,7 @@ namespace CourseScheduling.Api.Features.CourseStaff;
 /// (<see cref="RecognizedStaffService"/>). Anything those records do not settle is shown for review, never guessed.
 /// </summary>
 [ApiController]
-public sealed class CourseStaffController(SchedulingDbContext db) : ControllerBase
+public sealed class CourseStaffController(SchedulingDbContext db, SchedulingService scheduling) : ControllerBase
 {
     // ── Reading ──────────────────────────────────────────────────────────
 
@@ -71,7 +73,7 @@ public sealed class CourseStaffController(SchedulingDbContext db) : ControllerBa
         // The rows just saved, in this transaction, are the year's staff: they are not read from the database again.
         await db.LockTermAsync(termId, ct);
         var yearStaff = rows;
-        var offerings = await db.Offerings.Include(o => o.Staff).ThenInclude(s => s.StaffMember)
+        var offerings = await db.Offerings.Include(o => o.Staff).ThenInclude(s => s.StaffMember).Include(o => o.Staff).ThenInclude(s => s.Groups)
             .Where(o => o.CourseId == courseId && o.TermId == termId).ToListAsync(ct);
         var reports = new List<OfferingSyncDto>();
         foreach (var offering in offerings)
@@ -82,6 +84,8 @@ public sealed class CourseStaffController(SchedulingDbContext db) : ControllerBa
                 offering.Staff.Add(added);
             }
 
+            YearStaffSync.ApplyYearLinks(offering, yearStaff);   // R-STF-19
+
             reports.Add(new OfferingSyncDto(
                 offering.Id, termId, TermLabel(term),
                 plan.ToAdd.Select(a => a.StaffMember.FullName).ToList(), plan.AlreadyThere, plan.Differs, plan.Skipped,
@@ -90,6 +94,14 @@ public sealed class CourseStaffController(SchedulingDbContext db) : ControllerBa
 
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+
+        // R-STF-19: sessions of the offering that were still TBA get the people responsible for their Groups (each one fully re-checked).
+        for (var i = 0; i < reports.Count; i++)
+        {
+            var fill = await scheduling.FillStaffFromGroupLinksAsync(reports[i].OfferingId, ct);
+            reports[i] = reports[i] with { SessionsFilled = fill.Filled, SessionsLeftTba = fill.Skipped };
+        }
+
         return new SaveToTermResultDto(Order(rows).Select(ToDto).ToList(), TermLabel(term), reports);
     }
 
@@ -111,7 +123,7 @@ public sealed class CourseStaffController(SchedulingDbContext db) : ControllerBa
         }
 
         // Loaded once and handed on to ReconcileAsync, which writes to these same rows: each database round trip counts when the database is remote.
-        var current = await db.CourseYearStaff.Include(x => x.StaffMember).Where(x => x.CourseId == courseId && x.AcademicYearId == yearId).ToListAsync(ct);
+        var current = await db.CourseYearStaff.Include(x => x.StaffMember).Include(x => x.Groups).Where(x => x.CourseId == courseId && x.AcademicYearId == yearId).ToListAsync(ct);
         var wantedIds = wanted.Select(w => w.StaffId).ToList();
         var members = await db.Staff.Where(s => wantedIds.Contains(s.Id)).ToDictionaryAsync(s => s.Id, ct);
 
@@ -151,7 +163,64 @@ public sealed class CourseStaffController(SchedulingDbContext db) : ControllerBa
             throw new BusinessRuleException("Only one Doctor can be the Primary Doctor.");
         }
 
-        return (course, await ReconcileAsync(courseId, yearId, built, ct, current, members));
+        // R-STF-19: the Groups each person is responsible for. Nothing sent for a person means their links stay as they were.
+        var links = await ValidateGroupLinksAsync(yearId, wanted, built, current, members, ct);
+
+        var rows = await ReconcileAsync(courseId, yearId, built, ct, current, members);
+        foreach (var row in rows.Where(r => links.ContainsKey(r.StaffMemberId)))
+        {
+            var ids = links[row.StaffMemberId];
+            row.Groups.RemoveAll(g => !ids.Contains(g.GroupId));
+            foreach (var id in ids.Where(id => row.Groups.All(g => g.GroupId != id)))
+            {
+                row.Groups.Add(new CourseYearStaffGroup { GroupId = id });
+            }
+        }
+
+        await db.SaveChangesAsync(ct);
+        return (course, rows);
+    }
+
+    /// <summary>
+    /// The Groups each listed person will be responsible for (R-STF-19): what was sent, or what they already had when nothing was sent.
+    /// Refuses a Group of another academic year or an archived one, and two TAs of the same component on one
+    /// Group. The result only holds the people whose links were sent (the others are left exactly as they are).
+    /// </summary>
+    private async Task<Dictionary<int, List<int>>> ValidateGroupLinksAsync(
+        int yearId, IReadOnlyList<YearStaffInput> wanted, IReadOnlyList<AssignedPerson> built, List<CourseYearStaff> current,
+        Dictionary<int, StaffMember> members, CancellationToken ct)
+    {
+        var sent = wanted.Where(w => w.GroupIds is not null).ToDictionary(w => w.StaffId, w => w.GroupIds!.Distinct().ToList());
+        var sentIds = sent.Values.SelectMany(x => x).Distinct().ToList();
+        var groups = await db.Groups.AsNoTracking().Include(g => g.Program).Include(g => g.Section).Where(g => sentIds.Contains(g.Id)).ToDictionaryAsync(g => g.Id, ct);
+        foreach (var id in sentIds)
+        {
+            if (!groups.TryGetValue(id, out var g))
+            {
+                throw BusinessRuleException.NotFound("Group");
+            }
+
+            if (g.AcademicYearId != yearId)
+            {
+                throw new BusinessRuleException($"{GroupLabels.Describe(g)} belongs to another academic year, so it cannot be linked here.");
+            }
+
+            if (g.IsArchived && !current.Any(c => c.Groups.Any(x => x.GroupId == id)))
+            {
+                throw new BusinessRuleException($"{GroupLabels.Describe(g)} is archived and cannot be newly linked.");
+            }
+        }
+
+        var all = built.Select(b => new StaffGroupLink(
+            b.StaffId, members[b.StaffId].FullName, b.Role, b.Components, b.IsActive,
+            sent.TryGetValue(b.StaffId, out var ids) ? ids : current.FirstOrDefault(c => c.StaffMemberId == b.StaffId)?.Groups.Select(x => x.GroupId).ToList() ?? [])).ToList();
+        var error = StaffGroupRules.Validate(all, id => groups.TryGetValue(id, out var g) ? GroupLabels.Describe(g) : "That group");
+        if (error is not null)
+        {
+            throw new BusinessRuleException(error);
+        }
+
+        return sent;
     }
 
     /// <summary>
@@ -278,7 +347,7 @@ public sealed class CourseStaffController(SchedulingDbContext db) : ControllerBa
     {
         var course = await db.Courses.AsNoTracking().FirstOrDefaultAsync(c => c.Id == courseId, ct) ?? throw BusinessRuleException.NotFound("Course");
         var year = await YearStaffSync.LoadAsync(db, courseId, yearId, ct);
-        var offerings = await db.Offerings.Include(o => o.Staff).ThenInclude(s => s.StaffMember).Include(o => o.Term).ThenInclude(t => t.AcademicYear)
+        var offerings = await db.Offerings.Include(o => o.Staff).ThenInclude(s => s.StaffMember).Include(o => o.Staff).ThenInclude(s => s.Groups).Include(o => o.Term).ThenInclude(t => t.AcademicYear)
             .Where(o => o.CourseId == courseId && o.Term.AcademicYearId == yearId).OrderBy(o => o.Term.Type).ToListAsync(ct);
 
         var result = new List<(OfferingSyncPlan, OfferingSyncDto)>();
@@ -291,14 +360,15 @@ public sealed class CourseStaffController(SchedulingDbContext db) : ControllerBa
             }
 
             var plan = YearStaffSync.Plan(offering, course, year);
-            if (apply && plan.ToAdd.Count > 0)
+            if (apply)
             {
                 foreach (var a in plan.ToAdd)
                 {
                     offering.Staff.Add(a);
                 }
 
-                await db.SaveChangesAsync(ct);
+                YearStaffSync.ApplyYearLinks(offering, year);   // R-STF-19
+                await db.SaveChangesAsync(ct);   // does nothing when there was nothing to add
             }
 
             if (tx is not null)
@@ -306,11 +376,12 @@ public sealed class CourseStaffController(SchedulingDbContext db) : ControllerBa
                 await tx.CommitAsync(ct);
             }
 
+            var fill = apply ? await scheduling.FillStaffFromGroupLinksAsync(offering.Id, ct) : new StaffFillResult(0, []);
             var label = $"{offering.Term.Type} {offering.Term.AcademicYear.Label}";
             result.Add((plan, new OfferingSyncDto(
                 offering.Id, offering.TermId, label,
                 plan.ToAdd.Select(a => a.StaffMember.FullName).ToList(), plan.AlreadyThere, plan.Differs, plan.Skipped,
-                plan.ToAdd.Count == 0 && plan.Differs.Count == 0 && plan.Skipped.Count == 0, apply)));
+                plan.ToAdd.Count == 0 && plan.Differs.Count == 0 && plan.Skipped.Count == 0, apply, fill.Filled, fill.Skipped)));
         }
 
         return result;
@@ -460,13 +531,14 @@ public sealed class CourseStaffController(SchedulingDbContext db) : ControllerBa
         rows.OrderByDescending(r => r.IsPrimaryDoctor).ThenBy(r => r.RoleAtAssignment).ThenBy(r => r.StaffMember.FullName);
 
     private static YearStaffDto ToDto(CourseYearStaff r) => new(
-        r.Id, r.StaffMemberId, r.StaffMember.FullName, r.StaffMember.Email, r.RoleAtAssignment, r.IsPrimaryDoctor, CourseComponents.ToTypes(r.Components), r.StaffMember.IsActive);
+        r.Id, r.StaffMemberId, r.StaffMember.FullName, r.StaffMember.Email, r.RoleAtAssignment, r.IsPrimaryDoctor, CourseComponents.ToTypes(r.Components), r.StaffMember.IsActive,
+        r.Groups.Select(g => g.GroupId).Order().ToList());
 
     private static YearStaffDto ToDto(AssignedPerson p, string fullName, string? email) => new(
-        0, p.StaffId, fullName, email, p.Role, p.IsPrimary, CourseComponents.ToTypes(p.Components), p.IsActive);
+        0, p.StaffId, fullName, email, p.Role, p.IsPrimary, CourseComponents.ToTypes(p.Components), p.IsActive, []);
 
     private static YearStaffDto ToDto(EffectiveAssignment.Entry e) => new(
-        0, e.StaffId, e.FullName, e.Email, e.Role, e.IsPrimary, CourseComponents.ToTypes(e.Components), e.IsActive);
+        0, e.StaffId, e.FullName, e.Email, e.Role, e.IsPrimary, CourseComponents.ToTypes(e.Components), e.IsActive, e.GroupIds ?? []);
 
     private static PendingStaffDto ToDto(EffectiveAssignment.Pending p) => new(
         p.StaffId, p.FullName, p.Role, p.IsActive, p.Reason, p.Suggested is { } s ? CourseComponents.ToTypes(s) : null);
@@ -484,7 +556,7 @@ public sealed class CourseStaffController(SchedulingDbContext db) : ControllerBa
     }
 }
 
-public sealed record YearStaffDto(int Id, int StaffId, string FullName, string? Email, StaffRole Role, bool IsPrimaryDoctor, IReadOnlyList<SessionType> Components, bool IsActive);
+public sealed record YearStaffDto(int Id, int StaffId, string FullName, string? Email, StaffRole Role, bool IsPrimaryDoctor, IReadOnlyList<SessionType> Components, bool IsActive, IReadOnlyList<int>? GroupIds = null);
 
 /// <summary>A person the existing records identify but whose role on the course they do not settle. <c>Suggested</c> is a hint only.</summary>
 public sealed record PendingStaffDto(int StaffId, string FullName, StaffRole Role, bool IsActive, string Reason, IReadOnlyList<SessionType>? Suggested);
@@ -502,7 +574,8 @@ public sealed record CourseYearStaffDto(
     IReadOnlyList<PrimaryCandidateDto>? PrimaryCandidates, string? PrimaryReason, IReadOnlyList<string> Terms);
 
 /// <summary><c>Components</c> for a TA: Tutorial and/or Lab (blank = every one the course has). A Doctor is always Lecture.</summary>
-public sealed record YearStaffInput(int StaffId, bool? IsPrimaryDoctor, IReadOnlyList<SessionType>? Components);
+/// <c>GroupIds</c> (R-STF-19): the Groups this person is responsible for; leave it out to keep what they have, send an empty list to clear.
+public sealed record YearStaffInput(int StaffId, bool? IsPrimaryDoctor, IReadOnlyList<SessionType>? Components, IReadOnlyList<int>? GroupIds = null);
 
 public sealed record SaveYearStaffRequest(IReadOnlyList<YearStaffInput>? Staff);
 
@@ -520,7 +593,8 @@ public sealed record SaveRecognizedResultDto(IReadOnlyList<SavedRecognizedDto> S
 public sealed record OfferingSyncDto(
     int OfferingId, int TermId, string TermLabel,
     IReadOnlyList<string> Added, IReadOnlyList<string> AlreadyThere, IReadOnlyList<SyncDifferenceDto> Differs, IReadOnlyList<SyncSkipDto> Skipped,
-    bool InSync, bool Applied);
+    bool InSync, bool Applied,
+    int SessionsFilled = 0, IReadOnlyList<string>? SessionsLeftTba = null);   // R-STF-19: TBA sessions that got their Group's staff, and the ones that could not
 
 public sealed record CopyDifferenceDto(YearStaffDto Source, YearStaffDto Target);
 

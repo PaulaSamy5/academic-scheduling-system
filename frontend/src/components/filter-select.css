@@ -1,0 +1,90 @@
+/* Level / Group dropdowns of the Timetable filter bar. One look for both themes, built from the app's tokens. */
+.fs { position: relative; display: inline-flex; min-width: 0; }
+.fs-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0 10px 0 12px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13.5px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.fs-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.fs[data-open] .fs-btn { background: color-mix(in srgb, var(--accent) 11%, transparent); }
+.fs-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.fs-btn:disabled { cursor: default; opacity: 0.6; }
+.fs-icon { display: inline-flex; color: var(--text-faint); transition: color 0.15s ease; flex-shrink: 0; }
+.fs-btn:hover .fs-icon, .fs[data-open] .fs-icon { color: var(--accent); }
+.fs-label { font-size: 10.5px; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; color: var(--text-faint); flex-shrink: 0; }
+.fs-value { font-weight: 650; min-width: 0; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fs-value em { font-style: normal; font-weight: 500; color: var(--text-muted); }
+.fs-hint { font-size: 11.5px; color: var(--text-muted); max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex-shrink: 1; }
+.fs-chevron { color: var(--text-faint); flex-shrink: 0; transition: transform 0.2s ease, color 0.15s ease; }
+.fs[data-open] .fs-chevron { transform: rotate(180deg); color: var(--accent); }
+
+/* The list: above everything in the page (the header sits above the body), never wider than the window. */
+.fs-menu {
+  position: fixed;          /* placed from the button's window position (see FilterSelect), so no container clips it */
+  z-index: 80;
+  max-width: min(340px, calc(100vw - 16px));
+  margin: 0;
+  padding: 5px;
+  list-style: none;
+  overflow-y: auto;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  transform-origin: top left;
+  animation: fsIn 0.16s ease-out both;
+}
+.fs-menu[data-side='top'] { transform-origin: bottom left; }
+.fs-menu[data-state='closed'] { animation: fsOut 0.14s ease-in both; pointer-events: none; }
+@keyframes fsIn { from { opacity: 0; transform: translateY(-4px) scale(0.98); } to { opacity: 1; transform: none; } }
+.fs-menu[data-side='top'][data-state='open'] { animation-name: fsInUp; }
+@keyframes fsInUp { from { opacity: 0; transform: translateY(4px) scale(0.98); } to { opacity: 1; transform: none; } }
+@keyframes fsOut { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(-4px) scale(0.98); } }
+
+.fs-section {
+  padding: 8px 10px 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+.fs-row + .fs-row .fs-section { margin-top: 4px; border-top: 1px solid var(--border); padding-top: 10px; }
+.fs-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 13.5px;
+  color: var(--text);
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+.fs-option.is-active { background: var(--surface-2); }
+.fs-option.is-selected { background: var(--accent-soft); color: var(--accent); font-weight: 650; }
+.fs-option.is-selected.is-active { background: color-mix(in srgb, var(--accent) 22%, var(--surface)); }
+.fs-option-text { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
+.fs-option-label { overflow-wrap: anywhere; line-height: 1.3; }
+.fs-option-hint { font-size: 11.5px; font-weight: 400; color: var(--text-muted); overflow-wrap: anywhere; }
+.fs-check { flex-shrink: 0; }
+.fs-empty { padding: 10px; font-size: 12.5px; color: var(--text-muted); }
+
+@media (prefers-reduced-motion: reduce) {
+  .fs-btn, .fs-icon, .fs-chevron, .fs-option { transition: none; }
+  .fs-menu, .fs-menu[data-state='closed'] { animation: none; }
+  .fs-menu[data-state='closed'] { opacity: 0; }
+}
