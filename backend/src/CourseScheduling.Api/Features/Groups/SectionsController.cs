@@ -17,10 +17,17 @@ namespace CourseScheduling.Api.Features.Groups;
 public sealed class SectionsController(SchedulingDbContext db) : ControllerBase
 {
     [HttpGet("api/academic-years/{yearId:int}/sections")]
-    public async Task<IReadOnlyList<SectionDto>> List(int yearId, CancellationToken ct)
+    public async Task<IReadOnlyList<SectionDto>> List(int yearId, [FromQuery] int? termId = null, CancellationToken ct = default)
     {
-        var sections = await db.Sections.AsNoTracking()
-            .Where(s => s.AcademicYearId == yearId)
+        var includeNewcomers = await ShouldIncludeNewcomersAsync(yearId, termId, ct);
+        var query = db.Sections.AsNoTracking()
+            .Where(s => s.AcademicYearId == yearId);
+        if (!includeNewcomers)
+        {
+            query = query.Where(s => s.Level != SchedulingRules.NewcomersLevel);
+        }
+
+        var sections = await query
             .Include(s => s.Program)
             .OrderBy(s => s.Program.Name).ThenBy(s => s.Level).ThenBy(s => s.Name)
             .ToListAsync(ct);
@@ -271,6 +278,15 @@ public sealed class SectionsController(SchedulingDbContext db) : ControllerBase
             throw new BusinessRuleException("Level must be Newcomers (0), 1, 2, 3 or 4.");
         }
 
+        if (request.Level == SchedulingRules.NewcomersLevel)
+        {
+            await EnsureSpringTermAsync(section.AcademicYearId, request.TermId, ct);
+        }
+        else if (request.TermId is { } termId)
+        {
+            await EnsureTermInYearAsync(section.AcademicYearId, termId, ct);
+        }
+
         var program = await db.Programs.FirstOrDefaultAsync(p => p.Id == request.ProgramId, ct)
             ?? throw BusinessRuleException.NotFound("Program");
         if (!program.IsActive && request.ProgramId != section.ProgramId)
@@ -304,6 +320,43 @@ public sealed class SectionsController(SchedulingDbContext db) : ControllerBase
     private Task<bool> HasDirectGroupsAsync(int yearId, int programId, int level, CancellationToken ct) =>
         db.Groups.AnyAsync(g => g.AcademicYearId == yearId && g.ProgramId == programId && g.Level == level && g.SectionId == null, ct);
 
+    private async Task<bool> ShouldIncludeNewcomersAsync(int yearId, int? termId, CancellationToken ct)
+    {
+        if (termId is not { } tid)
+        {
+            return true;
+        }
+
+        var term = await EnsureTermInYearAsync(yearId, tid, ct);
+        return term.Type == TermType.Spring;
+    }
+
+    private async Task<Term> EnsureTermInYearAsync(int yearId, int termId, CancellationToken ct)
+    {
+        var term = await db.Terms.AsNoTracking().FirstOrDefaultAsync(t => t.Id == termId, ct)
+            ?? throw BusinessRuleException.NotFound("Term");
+        if (term.AcademicYearId != yearId)
+        {
+            throw new BusinessRuleException("The selected term belongs to a different academic year.");
+        }
+
+        return term;
+    }
+
+    private async Task EnsureSpringTermAsync(int yearId, int? termId, CancellationToken ct)
+    {
+        if (termId is not { } tid)
+        {
+            throw new BusinessRuleException("Newcomers is only available in the Spring term. Select a Spring term first.");
+        }
+
+        var term = await EnsureTermInYearAsync(yearId, tid, ct);
+        if (term.Type != TermType.Spring)
+        {
+            throw new BusinessRuleException("Newcomers is only available in the Spring term.");
+        }
+    }
+
     private async Task<SectionDto> GetAsync(int id, CancellationToken ct)
     {
         var s = await db.Sections.AsNoTracking().Include(x => x.Program).FirstAsync(x => x.Id == id, ct);
@@ -317,7 +370,7 @@ public sealed class SectionsController(SchedulingDbContext db) : ControllerBase
 public sealed record SectionDto(int Id, int AcademicYearId, string Name, int ProgramId, string ProgramName, int Level, int GroupCount,
     IReadOnlyList<int>? AlsoCreatedAtLevels = null, IReadOnlyList<int>? SkippedLevels = null);
 
-public sealed record SaveSectionRequest(string Name, int ProgramId, int Level);
+public sealed record SaveSectionRequest(string Name, int ProgramId, int Level, int? TermId = null);
 
 public sealed record CopyStructureRequest(int FromYearId);
 

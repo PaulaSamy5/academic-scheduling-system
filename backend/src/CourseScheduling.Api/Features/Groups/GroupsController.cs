@@ -14,15 +14,22 @@ namespace CourseScheduling.Api.Features.Groups;
 public sealed class GroupsController(SchedulingDbContext db) : ControllerBase
 {
     [HttpGet("api/academic-years/{yearId:int}/groups")]
-    public async Task<IReadOnlyList<GroupDto>> List(int yearId, CancellationToken ct)
+    public async Task<IReadOnlyList<GroupDto>> List(int yearId, [FromQuery] int? termId = null, CancellationToken ct = default)
     {
+        var includeNewcomers = await ShouldIncludeNewcomersAsync(yearId, termId, ct);
         var sessionCounts = await db.SessionGroups.AsNoTracking()
             .Where(sg => sg.Group.AcademicYearId == yearId)
             .GroupBy(sg => sg.GroupId)
             .Select(g => new { GroupId = g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.GroupId, x => x.Count, ct);
 
-        var groups = await Query().Where(g => g.AcademicYearId == yearId).ToListAsync(ct);
+        var query = Query().Where(g => g.AcademicYearId == yearId);
+        if (!includeNewcomers)
+        {
+            query = query.Where(g => g.Level != SchedulingRules.NewcomersLevel);
+        }
+
+        var groups = await query.ToListAsync(ct);
         return groups
             // One group order everywhere (Domain GroupOrdering: department, then natural name, then id), the same the Timetable's selector and
             // the Lecture Splitting From/To ranges use. Never plain alphabetical, so "Group 2" comes before "Group 10".
@@ -328,12 +335,58 @@ public sealed class GroupsController(SchedulingDbContext db) : ControllerBase
             throw BusinessRuleException.Conflict($"\"{name}\" already exists in the same place for this academic year.");
         }
 
+        if (groupLevel == SchedulingRules.NewcomersLevel)
+        {
+            await EnsureSpringTermAsync(group.AcademicYearId, request.TermId, ct);
+        }
+        else if (request.TermId is { } termId)
+        {
+            await EnsureTermInYearAsync(group.AcademicYearId, termId, ct);
+        }
+
         group.Name = name;
         group.ProgramId = programId;
         group.SpecializationId = request.SpecializationId;
         group.Level = groupLevel;
         group.SectionId = request.SectionId;
         group.StudentCount = request.StudentCount;
+    }
+
+    private async Task<bool> ShouldIncludeNewcomersAsync(int yearId, int? termId, CancellationToken ct)
+    {
+        if (termId is not { } tid)
+        {
+            return true;
+        }
+
+        var term = await EnsureTermInYearAsync(yearId, tid, ct);
+        return term.Type == TermType.Spring;
+    }
+
+    private async Task<Term> EnsureTermInYearAsync(int yearId, int termId, CancellationToken ct)
+    {
+        var term = await db.Terms.AsNoTracking().FirstOrDefaultAsync(t => t.Id == termId, ct)
+            ?? throw BusinessRuleException.NotFound("Term");
+        if (term.AcademicYearId != yearId)
+        {
+            throw new BusinessRuleException("The selected term belongs to a different academic year.");
+        }
+
+        return term;
+    }
+
+    private async Task EnsureSpringTermAsync(int yearId, int? termId, CancellationToken ct)
+    {
+        if (termId is not { } tid)
+        {
+            throw new BusinessRuleException("Newcomers is only available in the Spring term. Select a Spring term first.");
+        }
+
+        var term = await EnsureTermInYearAsync(yearId, tid, ct);
+        if (term.Type != TermType.Spring)
+        {
+            throw new BusinessRuleException("Newcomers is only available in the Spring term.");
+        }
     }
 
     private IQueryable<StudentGroup> Query() =>
@@ -370,7 +423,7 @@ public sealed record GroupDto(
 /// ProgramId/Level are only used for a direct Group (no SectionId) — when SectionId is given they're ignored and
 /// derived from it instead, so the two can never drift out of sync (see ApplyAsync).
 /// </summary>
-public sealed record SaveGroupRequest(string Name, int? SectionId, int? ProgramId, int? Level, int? SpecializationId, int? StudentCount, bool? IsArchived);
+public sealed record SaveGroupRequest(string Name, int? SectionId, int? ProgramId, int? Level, int? SpecializationId, int? StudentCount, bool? IsArchived, int? TermId = null);
 
 public sealed record TermImpactDto(string TermLabel, int SessionsDeleted, int SessionsKept);
 

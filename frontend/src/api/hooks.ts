@@ -72,17 +72,17 @@ export const useStaffReusePreview = (termId: number | undefined, sourceTermId: n
     gcTime: 0,
   })
 
-export const useSections = (yearId: number | undefined) =>
+export const useSections = (yearId: number | undefined, termId?: number) =>
   useQuery({
-    queryKey: keys.sections(yearId ?? 0),
-    queryFn: () => api.get<Section[]>(`/api/academic-years/${yearId}/sections`),
+    queryKey: [...keys.sections(yearId ?? 0), termId ?? 'all'] as const,
+    queryFn: () => api.get<Section[]>(`/api/academic-years/${yearId}/sections${termId ? `?termId=${termId}` : ''}`),
     enabled: !!yearId,
   })
 
-export const useGroups = (yearId: number | undefined) =>
+export const useGroups = (yearId: number | undefined, termId?: number) =>
   useQuery({
-    queryKey: keys.groups(yearId ?? 0),
-    queryFn: () => api.get<Group[]>(`/api/academic-years/${yearId}/groups`),
+    queryKey: [...keys.groups(yearId ?? 0), termId ?? 'all'] as const,
+    queryFn: () => api.get<Group[]>(`/api/academic-years/${yearId}/groups${termId ? `?termId=${termId}` : ''}`),
     enabled: !!yearId,
   })
 

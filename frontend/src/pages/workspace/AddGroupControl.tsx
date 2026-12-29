@@ -17,6 +17,7 @@ import { autoGroupName } from '../groupNaming'
 
 interface Args {
   year: { id: number; label: string } | null
+  termId?: number
   level: number | null
   groups: Group[]
   sections: Section[]
@@ -93,8 +94,8 @@ export function useAddGroup(a: Args) {
     setError(null)
     const levelWasUndivided = a.groups.filter((g) => !g.isArchived && g.level === a.level).length === 0
     const body = r.department
-      ? { name: r.name, sectionId: r.department.id, specializationId: null, studentCount: null, isArchived: false }
-      : { name: r.name, programId: r.programId, level: a.level, specializationId: null, studentCount: null, isArchived: false }
+      ? { name: r.name, sectionId: r.department.id, specializationId: null, studentCount: null, isArchived: false, termId: a.termId ?? null }
+      : { name: r.name, programId: r.programId, level: a.level, specializationId: null, studentCount: null, isArchived: false, termId: a.termId ?? null }
     try {
       const group = await create.mutateAsync({ body })   // resolves after the group lists were refetched
       setOpen(false)

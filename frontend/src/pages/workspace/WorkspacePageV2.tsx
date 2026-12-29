@@ -238,9 +238,9 @@ export default function WorkspacePageV2() {
   const client = useQueryClient()
   const toast = useToast()
 
-  const { data: allGroups = [], isSuccess: groupsLoaded } = useGroups(year?.id)
+  const { data: allGroups = [], isSuccess: groupsLoaded } = useGroups(year?.id, termId)
   const { data: programs = [], isSuccess: programsLoaded } = usePrograms()
-  const { data: sections = [], isSuccess: sectionsLoaded } = useSections(year?.id)
+  const { data: sections = [], isSuccess: sectionsLoaded } = useSections(year?.id, termId)
   // The timetable is organised per group, and the Level list comes from the year's groups: a year with none has nothing to show.
   const noGroups = groupsLoaded && allGroups.filter((g) => !g.isArchived).length === 0
   const dismissKey = `tt.nogroups.dismissed.${year?.id ?? ''}`
@@ -366,6 +366,7 @@ export default function WorkspacePageV2() {
   // One-click Add group: it knows the year, level and (when the page has one) program/department already.
   const addGroup = useAddGroup({
     year: year ? { id: year.id, label: year.label } : null,
+    termId,
     level: selectedLevel,
     groups: allGroups,
     sections,

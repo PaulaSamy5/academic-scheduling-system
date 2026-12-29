@@ -228,7 +228,7 @@ function AudienceSection({
   invalidate: readonly (readonly unknown[])[]
 }) {
   const { data: programs = [] } = usePrograms()
-  const { data: sections = [] } = useSections(term.academicYearId)
+  const { data: sections = [] } = useSections(term.academicYearId, term.id)
 
   const [showForm, setShowForm] = useState(false)
   const [programSel, setProgramSel] = useState<'' | 'common' | number>('')

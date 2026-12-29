@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Archive, Folder, GraduationCap, Layers, Network, Pencil, Plus, Trash, Users, X } from 'lucide-react'
 import { api } from '../api/client'
@@ -12,10 +12,11 @@ import { useTermSelection } from '../state/TermContext'
 interface SectionSeed { programId: number; level: number }
 
 export default function StructurePage() {
-  const { years, year, selectYear } = useTermSelection()
+  const { years, year, term, selectYear } = useTermSelection()
+  const isSpring = term?.type === 'Spring'
   const { data: programs = [] } = usePrograms()
-  const { data: groups = [], isLoading: loadingGroups, error: errorGroups } = useGroups(year?.id)
-  const { data: sections = [], isLoading: loadingSections, error: errorSections } = useSections(year?.id)
+  const { data: groups = [], isLoading: loadingGroups, error: errorGroups } = useGroups(year?.id, term?.id)
+  const { data: sections = [], isLoading: loadingSections, error: errorSections } = useSections(year?.id, term?.id)
 
   const [groupDialog, setGroupDialog] = useState<Group | null>(null)
   const [sectionDialog, setSectionDialog] = useState<{ section?: Section; seed?: SectionSeed } | null>(null)
@@ -70,6 +71,8 @@ export default function StructurePage() {
                   <ProgramTree
                     key={program.id}
                     yearId={year!.id}
+                    termId={term?.id}
+                    isSpring={isSpring}
                     program={program}
                     groups={placed.filter((g) => g.programId === program.id)}
                     sections={sections.filter((s) => s.programId === program.id)}
@@ -95,6 +98,7 @@ export default function StructurePage() {
       {sectionDialog && year && (
         <SectionDialog
           yearId={year.id}
+          termId={term?.id}
           yearLabel={year.label}
           programs={programs}
           section={sectionDialog.section}
@@ -105,6 +109,8 @@ export default function StructurePage() {
       {groupDialog && year && (
         <GroupDialog
           yearId={year.id}
+          termId={term?.id}
+          isSpring={isSpring}
           yearLabel={year.label}
           programs={programs}
           sections={sections}
@@ -319,18 +325,21 @@ function specializationPath(all: Specialization[], id: number | null): string {
  * which holds Groups). A Level can never hold Groups or Specializations directly — only Departments — so there
  * is no "General" branch beside Departments and no separate specialization selector anywhere.
  */
-function ProgramTree({ yearId, program, groups, sections, onEditGroup, onDeleteGroup, onEditSection, onDeleteSection, onAddSection, onDeleteSpecialization }: {
+function ProgramTree({ yearId, termId, isSpring, program, groups, sections, onEditGroup, onDeleteGroup, onEditSection, onDeleteSection, onAddSection, onDeleteSpecialization }: {
   yearId: number
+  termId?: number
+  isSpring: boolean
   program: Program
   groups: Group[]
   sections: Section[]
   onDeleteSpecialization: (s: Specialization) => void
 } & BranchCallbacks) {
   const [confirmingDelete, setConfirmingDelete] = useState(false)
-  // Optional Spring-only Newcomers card before Level 1: hidden until the user asks for it or data already exists there.
+  // Optional Spring-only Newcomers card before Level 1: shown only in Spring, and hidden until requested or data exists there.
   const [newcomersOpen, setNewcomersOpen] = useState(false)
-  const hasNewcomersData = groups.some((g) => g.level === NEWCOMERS_LEVEL) || sections.some((s) => s.level === NEWCOMERS_LEVEL)
-  const showNewcomers = hasNewcomersData || newcomersOpen
+  useEffect(() => { setNewcomersOpen(false) }, [termId])
+  const hasNewcomersData = isSpring && (groups.some((g) => g.level === NEWCOMERS_LEVEL) || sections.some((s) => s.level === NEWCOMERS_LEVEL))
+  const showNewcomers = isSpring && (hasNewcomersData || newcomersOpen)
   const levelsToShow = showNewcomers ? ALL_LEVELS : LEVELS
   // The backend decides whether a delete is actually possible (nothing referencing the Program at all — not
   // even an inactive Specialization); the icon is always clickable and the confirm modal always opens first,
@@ -345,7 +354,7 @@ function ProgramTree({ yearId, program, groups, sections, onEditGroup, onDeleteG
         <GraduationCap size={18} />
         <h2 className="grow">{program.name}</h2>
         {!program.isActive && <span className="badge">Inactive</span>}
-        {!showNewcomers && (
+        {isSpring && !showNewcomers && (
           <button
             type="button"
             className="btn btn-sm"
@@ -375,6 +384,7 @@ function ProgramTree({ yearId, program, groups, sections, onEditGroup, onDeleteG
           <LevelCard
             key={level}
             yearId={yearId}
+            termId={termId}
             program={program}
             level={level}
             sections={sections.filter((s) => s.level === level)}
@@ -400,8 +410,9 @@ function ProgramTree({ yearId, program, groups, sections, onEditGroup, onDeleteG
  * first locks the Level into that mode (hiding the other), enforced server-side in GroupsController/
  * SectionsController. Choosing "Add group" skips any dialog and auto-names it (A, B, C, …).
  */
-function LevelCard({ yearId, program, level, sections, allSections, groups, onEditGroup, onDeleteGroup, onEditSection, onDeleteSection, onAddSection, onDeleteSpecialization, onHideNewcomers }: {
+function LevelCard({ yearId, termId, program, level, sections, allSections, groups, onEditGroup, onDeleteGroup, onEditSection, onDeleteSection, onAddSection, onDeleteSpecialization, onHideNewcomers }: {
   yearId: number
+  termId?: number
   program: Program
   level: number
   sections: Section[]
@@ -416,7 +427,7 @@ function LevelCard({ yearId, program, level, sections, allSections, groups, onEd
   const isDirectMode = !isDepartmentMode && directGroups.length > 0
 
   const addDirectGroup = useApiMutation(
-    (name: string) => api.post(`/api/academic-years/${yearId}/groups`, { name, programId: program.id, level, specializationId: null, studentCount: null, isArchived: false }),
+    (name: string) => api.post(`/api/academic-years/${yearId}/groups`, { name, programId: program.id, level, specializationId: null, studentCount: null, isArchived: false, termId: termId ?? null }),
     [keys.groups(yearId)],
     undefined,
     { successMessage: (_, name) => `${name} added` },
@@ -444,6 +455,7 @@ function LevelCard({ yearId, program, level, sections, allSections, groups, onEd
         <SectionBlock
           key={section.id}
           yearId={yearId}
+          termId={termId}
           section={section}
           program={program}
           allSections={allSections}
@@ -480,8 +492,9 @@ function LevelCard({ yearId, program, level, sections, allSections, groups, onEd
 
 /** A Department holds its own Groups and its own Specializations (each with Groups of its own). A Department exists
  *  as one card per Level, so its specializations show in every copy from their starting Level upwards. */
-function SectionBlock({ yearId, section, program, allSections, groups, onEditGroup, onDeleteGroup, onEditSection, onDeleteSection, onDeleteSpecialization }: {
+function SectionBlock({ yearId, termId, section, program, allSections, groups, onEditGroup, onDeleteGroup, onEditSection, onDeleteSection, onDeleteSpecialization }: {
   yearId: number
+  termId?: number
   section: Section
   program: Program
   allSections: Section[]
@@ -489,7 +502,7 @@ function SectionBlock({ yearId, section, program, allSections, groups, onEditGro
 } & Pick<BranchCallbacks, 'onEditGroup' | 'onDeleteGroup' | 'onEditSection' | 'onDeleteSection' | 'onDeleteSpecialization'>) {
   const directGroups = groups.filter((g) => g.specializationId === null)
   const addGroup = useApiMutation(
-    (name: string) => api.post(`/api/academic-years/${yearId}/groups`, { name, sectionId: section.id, specializationId: null, studentCount: null, isArchived: false }),
+    (name: string) => api.post(`/api/academic-years/${yearId}/groups`, { name, sectionId: section.id, specializationId: null, studentCount: null, isArchived: false, termId: termId ?? null }),
     [keys.groups(yearId)],
     undefined,
     { successMessage: (_, name) => `${name} added` },
@@ -758,8 +771,9 @@ function ProgramDialog({ onClose }: { onClose: () => void }) {
   )
 }
 
-function SectionDialog({ yearId, yearLabel, programs, section, seed, onClose }: {
+function SectionDialog({ yearId, termId, yearLabel, programs, section, seed, onClose }: {
   yearId: number
+  termId?: number
   yearLabel: string
   programs: Program[]
   section?: Section
@@ -772,7 +786,7 @@ function SectionDialog({ yearId, yearLabel, programs, section, seed, onClose }: 
 
   const program = programs.find((p) => p.id === programId)
 
-  const body = { name, programId, level }
+  const body = { name, programId, level, termId: termId ?? null }
   const [created, setCreated] = useState<Section | null>(null)
   const save = useApiMutation(
     () => (section ? api.put<Section>(`/api/sections/${section.id}`, body) : api.post<Section>(`/api/academic-years/${yearId}/sections`, body)),
@@ -833,8 +847,10 @@ function SectionDialog({ yearId, yearLabel, programs, section, seed, onClose }: 
 
 /** Editing is the only thing this dialog does now — every creation path (quick-add inside a Department/Level,
  *  "Add program") is a one-click action elsewhere that never opens a dialog. */
-function GroupDialog({ yearId, yearLabel, programs, sections, group, onClose }: {
+function GroupDialog({ yearId, termId, isSpring, yearLabel, programs, sections, group, onClose }: {
   yearId: number
+  termId?: number
+  isSpring: boolean
   yearLabel: string
   programs: Program[]
   sections: Section[]
@@ -873,6 +889,7 @@ function GroupDialog({ yearId, yearLabel, programs, sections, group, onClose }: 
     specializationId: sectionId ? specializationId : null,
     studentCount: studentCount.trim() ? Number(studentCount) : null,
     isArchived,
+    termId: termId ?? null,
   }
 
   const save = useApiMutation(
@@ -914,7 +931,7 @@ function GroupDialog({ yearId, yearLabel, programs, sections, group, onClose }: 
         <Field label="Level" hint={!programId ? 'Choose a program first' : level === NEWCOMERS_LEVEL ? 'Spring term only' : undefined}>
           <Segmented
             disabled={!programId}
-            options={[{ value: -1, label: '—' }, ...ALL_LEVELS.map((l) => ({ value: l, label: l === NEWCOMERS_LEVEL ? 'NC' : levelShortLabel(l) }))]}
+            options={[{ value: -1, label: '—' }, ...(isSpring ? ALL_LEVELS : LEVELS).map((l) => ({ value: l, label: l === NEWCOMERS_LEVEL ? 'NC' : levelShortLabel(l) }))]}
             value={level ?? -1}
             onChange={(v) => { setLevel(v === -1 ? null : v); setSectionId(null); setSpecializationId(null) }}
           />

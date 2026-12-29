@@ -152,9 +152,21 @@ function TermOfferings() {
   const { data: offerings = [], isLoading, error } = useOfferings(term?.id)
   const { data: courses = [] } = useCourses()
   const { data: programs = [] } = usePrograms()
-  const { data: sections = [] } = useSections(term?.academicYearId)
+  const { data: sections = [] } = useSections(term?.academicYearId, term?.id)
   // The drill-down position and the open "Set up" dialog live in the URL, so F5 / a shared link restores them.
   const { params, update } = useUrlParams()
+  // When switching terms, close any "Set up" dialog from the previous term and leave Newcomers if the new term isn't Spring.
+  const prevTermId = useRef<number | undefined>(term?.id)
+  useEffect(() => {
+    if (prevTermId.current !== undefined && term?.id !== undefined && prevTermId.current !== term.id) {
+      const next: Record<string, string | number | null> = { setup: null }
+      if (term.type !== 'Spring' && intParam(params, 'level') === NEWCOMERS_LEVEL) {
+        next.level = null; next.program = null; next.dept = null; next.spec = null
+      }
+      update(next, { replace: true })
+    }
+    prevTermId.current = term?.id
+  }, [term?.id, term?.type]) // eslint-disable-line react-hooks/exhaustive-deps
   const nav = navFromParams(params, programs, term?.type)
   const setNav = (next: Nav | null) => update(navToParams(next))
   const setupId = intParam(params, 'setup')
@@ -222,7 +234,16 @@ function TermOfferings() {
       ) : searching ? (
         <SearchResults offerings={offerings} query={q} onSetup={setSetupId} />
       ) : nav === null ? (
-        <LevelGrid term={term} offerings={offerings} onOpen={(level) => setNav({ level })} />
+        <div className="stack">
+          {offerings.length === 0 && (
+            <div className="card">
+              <EmptyState icon={<BookOpen />} title={`No courses offered in ${term.label} yet`}>
+                This term has no courses assigned yet. Choose a level below to add courses for {term.label}.
+              </EmptyState>
+            </div>
+          )}
+          <LevelGrid term={term} offerings={offerings} onOpen={(level) => setNav({ level })} />
+        </div>
       ) : nav.programId === undefined ? (
         <ContextGrid nav={nav} offerings={offerings} courses={courses} programs={programs} onOpen={(programId) => setNav({ ...nav, programId })} />
       ) : needsDepartment ? (
