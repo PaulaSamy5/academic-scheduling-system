@@ -29,10 +29,8 @@ public sealed class OfferingsController(SchedulingDbContext db) : ControllerBase
     [HttpPost("api/terms/{termId:int}/offerings")]
     public async Task<OfferingDto> Create(int termId, CreateOfferingRequest request, CancellationToken ct)
     {
-        if (!await db.Terms.AnyAsync(t => t.Id == termId, ct))
-        {
-            throw BusinessRuleException.NotFound("Term");
-        }
+        var term = await db.Terms.AsNoTracking().FirstOrDefaultAsync(t => t.Id == termId, ct)
+            ?? throw BusinessRuleException.NotFound("Term");
 
         var course = await db.Courses.FirstOrDefaultAsync(c => c.Id == request.CourseId, ct) ?? throw BusinessRuleException.NotFound("Course");
         if (!course.IsActive)
@@ -41,8 +39,8 @@ public sealed class OfferingsController(SchedulingDbContext db) : ControllerBase
         }
 
         var hasContext = request.ProgramId is not null || request.SpecializationId is not null || request.Level is not null || request.SectionId is not null;
-        var academicYearId = await db.Terms.Where(t => t.Id == termId).Select(t => t.AcademicYearId).FirstAsync(ct);
-        var level = await ValidateAudienceContextAsync(request.ProgramId, request.SpecializationId, request.Level, request.SectionId, academicYearId, hasContext, ct);
+        var academicYearId = term.AcademicYearId;
+        var level = await ValidateAudienceContextAsync(request.ProgramId, request.SpecializationId, request.Level, request.SectionId, academicYearId, term.Type, hasContext, ct);
         if (hasContext && level is null)
         {
             throw new BusinessRuleException("A course audience must specify a Level.");
@@ -99,7 +97,7 @@ public sealed class OfferingsController(SchedulingDbContext db) : ControllerBase
             ?? throw BusinessRuleException.NotFound("Course offering");
 
         var level = await ValidateAudienceContextAsync(
-            request.ProgramId, request.SpecializationId, request.Level, request.SectionId, offering.Term.AcademicYearId, hasContext: true, ct);
+            request.ProgramId, request.SpecializationId, request.Level, request.SectionId, offering.Term.AcademicYearId, offering.Term.Type, hasContext: true, ct);
 
         if (level is null)
         {
@@ -133,7 +131,7 @@ public sealed class OfferingsController(SchedulingDbContext db) : ControllerBase
 
         var programName = clash.ProgramId is { } pid ? await db.Programs.Where(p => p.Id == pid).Select(p => p.Name).FirstOrDefaultAsync(ct) : null;
         var sectionName = clash.SectionId is { } sid ? await db.Sections.Where(s => s.Id == sid).Select(s => s.Name).FirstOrDefaultAsync(ct) : null;
-        var levelText = clash.Level is { } l ? $"Level {l}" : "every level";
+        var levelText = clash.Level is { } l ? SchedulingRules.FormatLevel(l) : "every level";
         var where = clash.ProgramId is null
             ? $"Common for {levelText}"
             : sectionName is not null ? $"{programName ?? "its program"}, Department {sectionName}, {levelText}" : $"{programName ?? "its program"}, {levelText}";
@@ -150,7 +148,7 @@ public sealed class OfferingsController(SchedulingDbContext db) : ControllerBase
     /// Level-specific), overriding/confirming whatever Level was passed in.
     /// </summary>
     private async Task<int?> ValidateAudienceContextAsync(
-        int? programId, int? specializationId, int? level, int? sectionId, int academicYearId, bool hasContext, CancellationToken ct)
+        int? programId, int? specializationId, int? level, int? sectionId, int academicYearId, TermType termType, bool hasContext, CancellationToken ct)
     {
         int? specializationMinimumLevel = null;
         string? specializationName = null;
@@ -200,7 +198,7 @@ public sealed class OfferingsController(SchedulingDbContext db) : ControllerBase
 
                 if (level is { } requestedLevel && requestedLevel != section.Level)
                 {
-                    throw new BusinessRuleException($"\"{section.Name}\" is a Level {section.Level} department, not Level {requestedLevel}.");
+                    throw new BusinessRuleException($"\"{section.Name}\" is a {SchedulingRules.FormatLevel(section.Level)} department, not {SchedulingRules.FormatLevel(requestedLevel)}.");
                 }
 
                 level = section.Level;
@@ -224,15 +222,23 @@ public sealed class OfferingsController(SchedulingDbContext db) : ControllerBase
             }
         }
 
-        if (level is { } lvl && !SchedulingRules.IsValidLevel(lvl))
+        if (level is { } lvl)
         {
-            throw new BusinessRuleException("Level must be 1, 2, 3 or 4.");
+            if (!SchedulingRules.IsValidLevel(lvl))
+            {
+                throw new BusinessRuleException("Level must be Newcomers (0), 1, 2, 3 or 4.");
+            }
+
+            if (!SchedulingRules.IsLevelAllowedInTerm(lvl, termType))
+            {
+                throw new BusinessRuleException("Newcomers is only available in the Spring term.");
+            }
         }
 
         if (specializationMinimumLevel is { } minimum && level is { } audienceLevel
             && !SchedulingRules.IsSpecializationAvailableAt(minimum, audienceLevel))
         {
-            throw new BusinessRuleException($"{specializationName} starts at Level {minimum} and cannot be used for Level {audienceLevel}.");
+            throw new BusinessRuleException($"{specializationName} starts at Level {minimum} and cannot be used for {SchedulingRules.FormatLevel(audienceLevel)}.");
         }
 
         return level;

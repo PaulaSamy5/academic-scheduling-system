@@ -257,7 +257,7 @@ public sealed class GroupsController(SchedulingDbContext db) : ControllerBase
         {
             if (request.Level is not { } directLevel || !SchedulingRules.IsValidLevel(directLevel))
             {
-                throw new BusinessRuleException("Level must be 1, 2, 3 or 4.");
+                throw new BusinessRuleException("Level must be Newcomers (0), 1, 2, 3 or 4.");
             }
 
             if (request.SpecializationId is not null)
@@ -276,7 +276,7 @@ public sealed class GroupsController(SchedulingDbContext db) : ControllerBase
                 s.AcademicYearId == group.AcademicYearId && s.ProgramId == directProgramId && s.Level == directLevel, ct);
             if (hasDepartments)
             {
-                throw BusinessRuleException.Conflict($"Level {directLevel} is organized into Departments. Groups must be added inside a Department.");
+                throw BusinessRuleException.Conflict($"{SchedulingRules.FormatLevel(directLevel)} is organized into Departments. Groups must be added inside a Department.");
             }
 
             programId = directProgramId;
@@ -306,7 +306,7 @@ public sealed class GroupsController(SchedulingDbContext db) : ControllerBase
 
             if (groupLevel is { } placedLevel && !SchedulingRules.IsSpecializationAvailableAt(specialization.MinimumLevel, placedLevel))
             {
-                throw new BusinessRuleException($"{specialization.Name} starts at Level {specialization.MinimumLevel} and cannot be used at Level {placedLevel}.");
+                throw new BusinessRuleException($"{specialization.Name} starts at Level {specialization.MinimumLevel} and cannot be used at {SchedulingRules.FormatLevel(placedLevel)}.");
             }
 
             if (!specialization.IsActive && specId != group.SpecializationId)

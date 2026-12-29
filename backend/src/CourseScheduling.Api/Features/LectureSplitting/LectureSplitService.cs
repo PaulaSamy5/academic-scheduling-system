@@ -204,9 +204,9 @@ public sealed class LectureSplitService(SchedulingDbContext db)
 
     private async Task<Ctx> LoadAsync(LectureSplitScope scope, bool track, CancellationToken ct)
     {
-        if (scope.Level < SchedulingRules.MinLevel || scope.Level > SchedulingRules.MaxLevel)
+        if (!SchedulingRules.IsValidLevel(scope.Level))
         {
-            throw new BusinessRuleException("Level must be 1, 2, 3 or 4.");
+            throw new BusinessRuleException("Level must be Newcomers (0), 1, 2, 3 or 4.");
         }
 
         var offerings = track ? db.Offerings.AsTracking() : db.Offerings.AsNoTracking();
@@ -215,6 +215,11 @@ public sealed class LectureSplitService(SchedulingDbContext db)
         if (offering.TermId != scope.TermId)
         {
             throw new BusinessRuleException("This course is not offered in the selected term.");
+        }
+
+        if (!SchedulingRules.IsLevelAllowedInTerm(scope.Level, offering.Term.Type))
+        {
+            throw new BusinessRuleException("Newcomers is only available in the Spring term.");
         }
 
         var program = await db.Programs.AsNoTracking().FirstOrDefaultAsync(p => p.Id == scope.ProgramId, ct) ?? throw BusinessRuleException.NotFound("Program");

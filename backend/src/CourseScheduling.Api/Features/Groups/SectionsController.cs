@@ -47,26 +47,30 @@ public sealed class SectionsController(SchedulingDbContext db) : ControllerBase
         db.Sections.Add(section);
 
         // A department carries on into every higher Level as a linked copy (same Academic Year, Program and name).
+        // Newcomers (Spring-only) stays standalone and never copies into Levels 1–4.
         // A Level that already has it is left alone; a Level in Direct-Groups mode can't hold a department
         // (see ApplyAsync), so it is skipped and reported rather than altered.
         var alsoCreated = new List<int>();
         var skipped = new List<int>();
-        for (var higher = section.Level + 1; higher <= SchedulingRules.MaxLevel; higher++)
+        if (section.Level >= SchedulingRules.MinLevel)
         {
-            var lowerName = section.Name.ToLower();
-            if (await db.Sections.AnyAsync(s => s.AcademicYearId == yearId && s.ProgramId == section.ProgramId && s.Level == higher && s.Name.ToLower() == lowerName, ct))
+            for (var higher = section.Level + 1; higher <= SchedulingRules.MaxLevel; higher++)
             {
-                continue;
-            }
+                var lowerName = section.Name.ToLower();
+                if (await db.Sections.AnyAsync(s => s.AcademicYearId == yearId && s.ProgramId == section.ProgramId && s.Level == higher && s.Name.ToLower() == lowerName, ct))
+                {
+                    continue;
+                }
 
-            if (await HasDirectGroupsAsync(yearId, section.ProgramId, higher, ct))
-            {
-                skipped.Add(higher);
-                continue;
-            }
+                if (await HasDirectGroupsAsync(yearId, section.ProgramId, higher, ct))
+                {
+                    skipped.Add(higher);
+                    continue;
+                }
 
-            db.Sections.Add(new StudentGroupSection { AcademicYearId = yearId, ProgramId = section.ProgramId, Level = higher, Name = section.Name });
-            alsoCreated.Add(higher);
+                db.Sections.Add(new StudentGroupSection { AcademicYearId = yearId, ProgramId = section.ProgramId, Level = higher, Name = section.Name });
+                alsoCreated.Add(higher);
+            }
         }
 
         await db.SaveChangesAsync(ct);
@@ -81,21 +85,21 @@ public sealed class SectionsController(SchedulingDbContext db) : ControllerBase
         var sameSpot = request.ProgramId == section.ProgramId && request.Level == section.Level;
         await ApplyAsync(section, request, ct);
 
-        // Linked copies share one name: renaming a department renames it at every Level it exists in. (Moving it
-        // to another Program or Level only moves this one section.)
-        if (sameSpot && !string.Equals(oldName, section.Name, StringComparison.Ordinal))
+        // Linked copies share one name: renaming a department renames it at every Level it exists in. (Newcomers stays
+        // standalone; moving a section to another Program or Level only moves this one section.)
+        if (sameSpot && section.Level >= SchedulingRules.MinLevel && !string.Equals(oldName, section.Name, StringComparison.Ordinal))
         {
             var oldLower = oldName.ToLower();
             var newLower = section.Name.ToLower();
             var siblings = await db.Sections
-                .Where(s => s.Id != id && s.AcademicYearId == section.AcademicYearId && s.ProgramId == section.ProgramId && s.Name.ToLower() == oldLower)
+                .Where(s => s.Id != id && s.AcademicYearId == section.AcademicYearId && s.ProgramId == section.ProgramId && s.Level >= SchedulingRules.MinLevel && s.Name.ToLower() == oldLower)
                 .ToListAsync(ct);
             foreach (var sibling in siblings)
             {
                 if (await db.Sections.AnyAsync(s => s.Id != sibling.Id && s.AcademicYearId == sibling.AcademicYearId && s.ProgramId == sibling.ProgramId
                                                      && s.Level == sibling.Level && s.Name.ToLower() == newLower, ct))
                 {
-                    throw BusinessRuleException.Conflict($"Cannot rename to \"{section.Name}\": Level {sibling.Level} already has a department with that name.");
+                    throw BusinessRuleException.Conflict($"Cannot rename to \"{section.Name}\": {SchedulingRules.FormatLevel(sibling.Level)} already has a department with that name.");
                 }
 
                 sibling.Name = section.Name;
@@ -119,10 +123,11 @@ public sealed class SectionsController(SchedulingDbContext db) : ControllerBase
 
         var lowerName = section.Name.ToLower();
         var copies = await db.Sections.Include(s => s.Groups)
-            .Where(s => s.AcademicYearId == section.AcademicYearId && s.ProgramId == section.ProgramId && s.Name.ToLower() == lowerName)
+            .Where(s => s.AcademicYearId == section.AcademicYearId && s.ProgramId == section.ProgramId && s.Name.ToLower() == lowerName
+                && (section.Level == SchedulingRules.NewcomersLevel ? s.Id == section.Id : s.Level >= SchedulingRules.MinLevel))
             .OrderBy(s => s.Level)
             .ToListAsync(ct);
-        var levels = string.Join(", ", copies.Select(c => $"Level {c.Level}"));
+        var levels = string.Join(", ", copies.Select(c => SchedulingRules.FormatLevel(c.Level)));
 
         var groupIds = copies.SelectMany(c => c.Groups).Select(g => g.Id).ToList();
         var scheduledCount = await db.SessionGroups.CountAsync(sg => groupIds.Contains(sg.GroupId), ct);
@@ -204,7 +209,7 @@ public sealed class SectionsController(SchedulingDbContext db) : ControllerBase
 
             if (blockedLevels.Contains((source.ProgramId, source.Level)))
             {
-                skipped.Add($"{source.Program.Name} · Level {source.Level} · {source.Name} (that level already holds groups directly)");
+                skipped.Add($"{source.Program.Name} · {SchedulingRules.FormatLevel(source.Level)} · {source.Name} (that level already holds groups directly)");
                 continue;
             }
 
@@ -263,7 +268,7 @@ public sealed class SectionsController(SchedulingDbContext db) : ControllerBase
 
         if (!SchedulingRules.IsValidLevel(request.Level))
         {
-            throw new BusinessRuleException("Level must be 1, 2, 3 or 4.");
+            throw new BusinessRuleException("Level must be Newcomers (0), 1, 2, 3 or 4.");
         }
 
         var program = await db.Programs.FirstOrDefaultAsync(p => p.Id == request.ProgramId, ct)
@@ -282,13 +287,13 @@ public sealed class SectionsController(SchedulingDbContext db) : ControllerBase
 
         if (duplicate)
         {
-            throw BusinessRuleException.Conflict($"Section \"{name}\" already exists for Level {request.Level} in this academic year.");
+            throw BusinessRuleException.Conflict($"Section \"{name}\" already exists for {SchedulingRules.FormatLevel(request.Level)} in this academic year.");
         }
 
         // A Level is either Direct-Groups mode or Department mode, never both.
         if (await HasDirectGroupsAsync(section.AcademicYearId, request.ProgramId, request.Level, ct))
         {
-            throw BusinessRuleException.Conflict($"Level {request.Level} already has direct groups. Move or edit them before creating a department.");
+            throw BusinessRuleException.Conflict($"{SchedulingRules.FormatLevel(request.Level)} already has direct groups. Move or edit them before creating a department.");
         }
 
         section.Name = name;

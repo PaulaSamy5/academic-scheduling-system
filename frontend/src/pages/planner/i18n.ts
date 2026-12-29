@@ -29,7 +29,10 @@ const TYPES: Record<Lang, Record<string, string>> = {
 export const typeName = (lang: Lang, type: string): string => TYPES[lang][type] ?? type
 
 const AR_LEVEL = ['', 'أولى', 'تانية', 'تالتة', 'رابعة']
-export const levelName = (lang: Lang, level: number): string => (lang === 'ar' ? `سنة ${AR_LEVEL[level] ?? level}` : `Level ${level}`)
+export const levelName = (lang: Lang, level: number): string =>
+  level === 0
+    ? (lang === 'ar' ? 'جدد (Newcomers)' : 'Newcomers')
+    : (lang === 'ar' ? `سنة ${AR_LEVEL[level] ?? level}` : `Level ${level}`)
 
 export interface Strings {
   title: string

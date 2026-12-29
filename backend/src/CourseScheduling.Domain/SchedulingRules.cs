@@ -9,7 +9,8 @@ public static class SchedulingRules
     /// <summary>R-TIME-03: each period is 50 minutes (informational; no clock times are defined, R-TIME-08).</summary>
     public const int MinutesPerPeriod = 50;
 
-    /// <summary>R-ACAD-08: fixed academic levels 1–4.</summary>
+    /// <summary>R-ACAD-08: fixed academic levels 1–4, plus optional Spring-only Newcomers cohort before Level 1.</summary>
+    public const int NewcomersLevel = 0;
     public const int MinLevel = 1;
     public const int MaxLevel = 4;
 
@@ -26,7 +27,18 @@ public static class SchedulingRules
         _ => false,
     };
 
-    public static bool IsValidLevel(int level) => level is >= MinLevel and <= MaxLevel;
+    public static bool IsValidLevel(int level) => level is NewcomersLevel or (>= MinLevel and <= MaxLevel);
+
+    public static bool IsSpecializationLevel(int level) => level is >= MinLevel and <= MaxLevel;
+
+    /// <summary>Newcomers (level 0) is only allowed in the Spring term.</summary>
+    public static bool IsLevelAllowedInTerm(int level, TermType termType) => level != NewcomersLevel || termType == TermType.Spring;
+
+    public static bool IsValidLevel(int level, TermType termType) => IsValidLevel(level) && IsLevelAllowedInTerm(level, termType);
+
+    public static string FormatLevel(int level) => level == NewcomersLevel ? "Newcomers" : $"Level {level}";
+
+    public static string FormatShortLevel(int level) => level == NewcomersLevel ? "Newcomers" : $"L{level}";
 
     /// <summary>R-SES-12: a Lab is always 100 minutes (2 periods).</summary>
     public const int LabPeriods = 2;

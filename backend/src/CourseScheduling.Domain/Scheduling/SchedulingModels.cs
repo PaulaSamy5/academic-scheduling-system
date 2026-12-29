@@ -159,6 +159,7 @@ public static class IssueCodes
     public const string DuplicateGroup = "DuplicateGroup";
     public const string UnknownGroup = "UnknownGroup";
     public const string GroupWrongYear = "GroupWrongYear";
+    public const string GroupWrongTerm = "GroupWrongTerm";
     public const string GroupArchived = "GroupArchived";
     public const string InvalidPartCount = "InvalidPartCount";
     public const string OnlineWithRoom = "OnlineWithRoom";

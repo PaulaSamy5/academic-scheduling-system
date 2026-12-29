@@ -108,7 +108,8 @@ public sealed class PlannerService(SchedulingDbContext db, TimetableLoader loade
         var term = loaded.Term;
         var staffRoles = await db.Staff.AsNoTracking().ToDictionaryAsync(s => s.Id, s => s.CurrentRole, ct);
         var yearGroups = await db.Groups.AsNoTracking().Include(g => g.Program).Include(g => g.Specialization).Include(g => g.Section)
-            .Where(g => g.AcademicYearId == term.AcademicYearId && !g.IsArchived).ToListAsync(ct);
+            .Where(g => g.AcademicYearId == term.AcademicYearId && !g.IsArchived
+                && (term.Type == TermType.Spring || g.Level != SchedulingRules.NewcomersLevel)).ToListAsync(ct);
         var offerings = await db.Offerings.AsNoTracking().Where(o => o.TermId == termId)
             .Include(o => o.Course).Include(o => o.Audiences)
             .Include(o => o.Staff).ThenInclude(s => s.StaffMember)

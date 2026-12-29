@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, GraduationCap, Info, Loader2, Plus } from 'lucide-react'
 import { api } from '../../api/client'
 import { keys, useApiMutation } from '../../api/hooks'
-import type { Group, Program, Section } from '../../api/types'
+import { levelLabel, type Group, type Program, type Section } from '../../api/types'
 import { autoGroupName } from '../groupNaming'
 
 /**
@@ -147,7 +147,7 @@ export function AddGroupPopover({ ctl, year, level }: { ctl: AddGroupControl; ye
   const nameOk = r.name !== null && r.name.length > 0
   const canSave = !r.needsProgram && !r.needsDepartment && nameOk && !pending
   const why = r.needsProgram ? 'Which program is this group for?'
-    : r.needsDepartment ? `Level ${level} of ${r.active.find((p) => p.id === r.programId)?.name} is divided into departments. Which one?`
+    : r.needsDepartment ? `${level !== null ? levelLabel(level) : 'This level'} of ${r.active.find((p) => p.id === r.programId)?.name} is divided into departments. Which one?`
     : r.suggested === null ? 'The next name can’t be worked out automatically. Please type one.'
     : null
 
@@ -157,7 +157,7 @@ export function AddGroupPopover({ ctl, year, level }: { ctl: AddGroupControl; ye
         <GraduationCap size={14} />
         <span className="agd-chip">{year}</span>
         {r.programId !== null && <span className="agd-chip">{r.active.find((p) => p.id === r.programId)?.name}</span>}
-        <span className="agd-chip">Level {level}</span>
+        <span className="agd-chip">{level !== null ? levelLabel(level) : '—'}</span>
       </div>
       {why && <p className="tt-pop-why"><Info size={13} /> {why}</p>}
 

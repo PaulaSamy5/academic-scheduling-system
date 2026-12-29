@@ -1,9 +1,9 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Archive, Folder, GraduationCap, Layers, Network, Pencil, Plus, Trash, Users } from 'lucide-react'
+import { Archive, Folder, GraduationCap, Layers, Network, Pencil, Plus, Trash, Users, X } from 'lucide-react'
 import { api } from '../api/client'
 import { keys, useApiMutation, useGroups, usePrograms, useSections } from '../api/hooks'
-import { LEVELS, type Group, type Program, type Section, type Specialization } from '../api/types'
+import { ALL_LEVELS, LEVELS, NEWCOMERS_LEVEL, levelLabel, levelShortLabel, type Group, type Program, type Section, type Specialization } from '../api/types'
 import { EmptyState, ErrorNotice, Field, Modal, Segmented, SkeletonCards } from '../components/ui'
 import { specializationsForDepartment } from '../api/specializationScope'
 import { nextGroupName } from './groupNaming'
@@ -219,7 +219,7 @@ function ConfirmDeleteSectionDialog({ section, copies, yearId, onClose }: { sect
   const levels = [...new Set([section.level, ...copies.map((c) => c.level)])].sort((a, b) => a - b)
   const groupCount = copies.length > 0 ? copies.reduce((n, c) => n + c.groupCount, 0) : section.groupCount
   const message = [
-    levels.length > 1 ? `This deletes “${section.name}” at every level it exists in (${levels.map((l) => `Level ${l}`).join(', ')}).` : null,
+    levels.length > 1 ? `This deletes “${section.name}” at every level it exists in (${levels.map((l) => levelLabel(l)).join(', ')}).` : null,
     groupCount > 0 ? `It also deletes ${groupCount} group(s) inside ${levels.length > 1 ? 'them' : 'it'} that aren't on the timetable.` : null,
     "This can't be undone.",
   ].filter(Boolean).join(' ')
@@ -327,6 +327,11 @@ function ProgramTree({ yearId, program, groups, sections, onEditGroup, onDeleteG
   onDeleteSpecialization: (s: Specialization) => void
 } & BranchCallbacks) {
   const [confirmingDelete, setConfirmingDelete] = useState(false)
+  // Optional Spring-only Newcomers card before Level 1: hidden until the user asks for it or data already exists there.
+  const [newcomersOpen, setNewcomersOpen] = useState(false)
+  const hasNewcomersData = groups.some((g) => g.level === NEWCOMERS_LEVEL) || sections.some((s) => s.level === NEWCOMERS_LEVEL)
+  const showNewcomers = hasNewcomersData || newcomersOpen
+  const levelsToShow = showNewcomers ? ALL_LEVELS : LEVELS
   // The backend decides whether a delete is actually possible (nothing referencing the Program at all — not
   // even an inactive Specialization); the icon is always clickable and the confirm modal always opens first,
   // showing that reason inline if it's rejected, rather than guessing client-side.
@@ -340,6 +345,16 @@ function ProgramTree({ yearId, program, groups, sections, onEditGroup, onDeleteG
         <GraduationCap size={18} />
         <h2 className="grow">{program.name}</h2>
         {!program.isActive && <span className="badge">Inactive</span>}
+        {!showNewcomers && (
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => setNewcomersOpen(true)}
+            title="Optionally add a Spring-only Newcomers cohort before Level 1"
+          >
+            <Plus size={12} /> Add Newcomers (Spring)
+          </button>
+        )}
         <span className="faint">{groups.length} group(s), {sections.length} department(s)</span>
         <button className="icon-btn" aria-label={`Delete ${program.name}`} title={`Delete ${program.name}`} onClick={() => setConfirmingDelete(true)}>
           <Trash size={14} />
@@ -355,8 +370,8 @@ function ProgramTree({ yearId, program, groups, sections, onEditGroup, onDeleteG
           onClose={() => setConfirmingDelete(false)}
         />
       )}
-      <div className="level-cards">
-        {LEVELS.map((level) => (
+      <div className={`level-cards${showNewcomers ? ' has-newcomers' : ''}`}>
+        {levelsToShow.map((level) => (
           <LevelCard
             key={level}
             yearId={yearId}
@@ -371,6 +386,7 @@ function ProgramTree({ yearId, program, groups, sections, onEditGroup, onDeleteG
             onAddSection={onAddSection}
             onDeleteSpecialization={onDeleteSpecialization}
             allSections={sections}
+            onHideNewcomers={level === NEWCOMERS_LEVEL && !hasNewcomersData ? () => setNewcomersOpen(false) : undefined}
           />
         ))}
       </div>
@@ -384,7 +400,7 @@ function ProgramTree({ yearId, program, groups, sections, onEditGroup, onDeleteG
  * first locks the Level into that mode (hiding the other), enforced server-side in GroupsController/
  * SectionsController. Choosing "Add group" skips any dialog and auto-names it (A, B, C, …).
  */
-function LevelCard({ yearId, program, level, sections, allSections, groups, onEditGroup, onDeleteGroup, onEditSection, onDeleteSection, onAddSection, onDeleteSpecialization }: {
+function LevelCard({ yearId, program, level, sections, allSections, groups, onEditGroup, onDeleteGroup, onEditSection, onDeleteSection, onAddSection, onDeleteSpecialization, onHideNewcomers }: {
   yearId: number
   program: Program
   level: number
@@ -392,7 +408,9 @@ function LevelCard({ yearId, program, level, sections, allSections, groups, onEd
   /** Every department of this program in the year (all levels), to find which specializations belong to which. */
   allSections: Section[]
   groups: Group[]
+  onHideNewcomers?: () => void
 } & BranchCallbacks) {
+  const isNewcomers = level === NEWCOMERS_LEVEL
   const directGroups = groups.filter((g) => g.level === level && g.sectionId === null)
   const isDepartmentMode = sections.length > 0
   const isDirectMode = !isDepartmentMode && directGroups.length > 0
@@ -405,8 +423,23 @@ function LevelCard({ yearId, program, level, sections, allSections, groups, onEd
   )
 
   return (
-    <div className="level-card">
-      <h4>Level {level}</h4>
+    <div className={`level-card${isNewcomers ? ' level-card-newcomers' : ''}`}>
+      <div className="level-card-head">
+        <h4>{levelLabel(level)}</h4>
+        {isNewcomers && <span className="newcomers-badge">Spring only</span>}
+        {onHideNewcomers && (
+          <button
+            type="button"
+            className="icon-btn"
+            style={{ width: 20, height: 20 }}
+            aria-label="Hide Newcomers"
+            title="Hide Newcomers"
+            onClick={onHideNewcomers}
+          >
+            <X size={12} />
+          </button>
+        )}
+      </div>
       {isDepartmentMode && sections.map((section) => (
         <SectionBlock
           key={section.id}
@@ -497,7 +530,7 @@ function SectionBlock({ yearId, section, program, allSections, groups, onEditGro
           onDeleteSpecialization={onDeleteSpecialization}
         />
       ))}
-      <AddSpecialization section={section} />
+      {section.level !== NEWCOMERS_LEVEL && <AddSpecialization section={section} />}
     </div>
   )
 }
@@ -750,7 +783,7 @@ function SectionDialog({ yearId, yearLabel, programs, section, seed, onClose }: 
   // Close straight away, unless some higher Level couldn't receive its linked copy — then say so first.
   const onSaved = (saved: Section) => ((saved.skippedLevels?.length ?? 0) > 0 ? setCreated(saved) : onClose())
 
-  const path = [program?.name, `Level ${level}`].filter(Boolean).join(' → ')
+  const path = [program?.name, levelLabel(level)].filter(Boolean).join(' → ')
 
   return (
     <Modal
@@ -770,11 +803,11 @@ function SectionDialog({ yearId, yearLabel, programs, section, seed, onClose }: 
       {created ? (
         <div className="stack-sm">
           <p>
-            <strong>{created.name}</strong> was created at Level {created.level}
-            {(created.alsoCreatedAtLevels?.length ?? 0) > 0 && <> and at {created.alsoCreatedAtLevels!.map((l) => `Level ${l}`).join(', ')}</>}.
+            <strong>{created.name}</strong> was created at {levelLabel(created.level)}
+            {(created.alsoCreatedAtLevels?.length ?? 0) > 0 && <> and at {created.alsoCreatedAtLevels!.map((l) => levelLabel(l)).join(', ')}</>}.
           </p>
           <p className="muted small">
-            It was <strong>not</strong> added at {created.skippedLevels!.map((l) => `Level ${l}`).join(', ')} because that level already holds groups directly.
+            It was <strong>not</strong> added at {created.skippedLevels!.map((l) => levelLabel(l)).join(', ')} because that level already holds groups directly.
             Move or edit those groups, then add the department there.
           </p>
         </div>
@@ -782,10 +815,14 @@ function SectionDialog({ yearId, yearLabel, programs, section, seed, onClose }: 
         <Field
           label="Department name"
           hint={section
-            ? 'Renaming also renames this department at the other levels it exists in.'
-            : level < 4
-              ? `Created at Level ${level} and every higher level. Renaming it later renames all of them.`
-              : 'For example “Department A” or “Department B”.'}
+            ? section.level === NEWCOMERS_LEVEL
+              ? 'Spring only — stays in Newcomers.'
+              : 'Renaming also renames this department at the other levels it exists in.'
+            : level === NEWCOMERS_LEVEL
+              ? 'Spring only — created in Newcomers only and not copied to Levels 1–4.'
+              : level < 4
+                ? `Created at Level ${level} and every higher level. Renaming it later renames all of them.`
+                : 'For example “Department A” or “Department B”.'}
         >
           <input className="input" autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Department A" />
         </Field>
@@ -848,7 +885,7 @@ function GroupDialog({ yearId, yearLabel, programs, sections, group, onClose }: 
   const sectionName = availableSections.find((s) => s.id === sectionId)?.name ?? group.sectionName
   const path = [
     program?.name,
-    level ? `Level ${level}` : null,
+    level !== null ? levelLabel(level) : null,
     sectionName ? `Department: ${sectionName}` : null,
     specializationId !== null ? specializationPath(program!.specializations, specializationId) : null,
   ].filter(Boolean).join(' → ')
@@ -874,19 +911,19 @@ function GroupDialog({ yearId, yearLabel, programs, sections, group, onClose }: 
             {programs.filter((p) => p.isActive || p.id === programId).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
         </Field>
-        <Field label="Level" hint={!programId ? 'Choose a program first' : undefined}>
+        <Field label="Level" hint={!programId ? 'Choose a program first' : level === NEWCOMERS_LEVEL ? 'Spring term only' : undefined}>
           <Segmented
             disabled={!programId}
-            options={[{ value: 0, label: '—' }, ...LEVELS.map((l) => ({ value: l, label: `L${l}` }))]}
-            value={level ?? 0}
-            onChange={(v) => { setLevel(v || null); setSectionId(null); setSpecializationId(null) }}
+            options={[{ value: -1, label: '—' }, ...ALL_LEVELS.map((l) => ({ value: l, label: l === NEWCOMERS_LEVEL ? 'NC' : levelShortLabel(l) }))]}
+            value={level ?? -1}
+            onChange={(v) => { setLevel(v === -1 ? null : v); setSectionId(null); setSpecializationId(null) }}
           />
         </Field>
-        <Field label="Department" hint={programId && level && availableSections.length === 0 ? 'No departments yet at this Level — create one first' : 'A Department is required to place a group'}>
+        <Field label="Department" hint={programId && level !== null && availableSections.length === 0 ? 'No departments yet at this Level — create one first' : 'A Department is required to place a group'}>
           <select
             className="select"
             value={sectionId ?? ''}
-            disabled={!programId || !level || availableSections.length === 0}
+            disabled={!programId || level === null || availableSections.length === 0}
             onChange={(e) => { setSectionId(e.target.value ? Number(e.target.value) : null); setSpecializationId(null) }}
           >
             <option value="">Choose a department…</option>

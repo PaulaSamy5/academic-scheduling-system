@@ -1,4 +1,4 @@
-import type { Audience, Offering } from './types'
+import { levelLabel, type Audience, type Offering } from './types.ts'
 
 /**
  * Mirror of the backend's `AudienceOverlap` rule (CourseScheduling.Domain). Keep the two in step.
@@ -21,7 +21,7 @@ const scopeOf = (a: Audience): AudienceScope => ({ programId: a.programId, level
 
 /** Human description of an existing audience, used in "already assigned to …" explanations. */
 export function describeAudience(a: Audience): string {
-  const level = a.level === null ? 'every level' : `Level ${a.level}`
+  const level = a.level === null ? 'every level' : levelLabel(a.level)
   if (a.programId === null) return `Common for ${level}`
   const program = a.programName ?? 'its program'
   return a.sectionName ? `${program}, Department ${a.sectionName}, ${level}` : `${program}, ${level}`

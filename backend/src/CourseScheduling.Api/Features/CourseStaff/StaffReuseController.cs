@@ -183,7 +183,7 @@ public sealed class StaffReuseController(SchedulingDbContext db) : ControllerBas
     private static AudienceKey Key(OfferingAudience a) => new(a.ProgramId, a.Level, a.SpecializationId, a.Section?.Name);
 
     private static string Describe(OfferingAudience a) =>
-        $"{a.Program?.Name ?? "Common"} L{a.Level}" + (a.Section is null ? "" : $" / {a.Section.Name}") + (a.Specialization is null ? "" : $" / {a.Specialization.Name}");
+        $"{a.Program?.Name ?? "Common"}{(a.Level is { } level ? $" {SchedulingRules.FormatShortLevel(level)}" : "")}" + (a.Section is null ? "" : $" / {a.Section.Name}") + (a.Specialization is null ? "" : $" / {a.Specialization.Name}");
 }
 
 public sealed record ReuseAddDto(int StaffId, string FullName, StaffRole Role, bool IsPrimaryDoctor, IReadOnlyList<SessionType> Components);

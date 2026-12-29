@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom'
 import { api, errorMessage } from '../api/client'
 import { courseAvailability, describeAudience, type AudienceScope } from '../api/audienceRules'
 import { keys, useApiMutation, useCourses, useOfferings, usePrograms, useSections, useYearStaff } from '../api/hooks'
-import { COMPONENT_LABEL, LEVELS, minutesFor, typesOffered, type Audience, type ComponentImpact, type Course, type CourseImportResult, type Offering, type Program, type Section, type SessionType, type Term } from '../api/types'
+import { COMPONENT_LABEL, NEWCOMERS_LEVEL, levelLabel, levelShortLabel, levelsForTerm, minutesFor, typesOffered, type Audience, type ComponentImpact, type Course, type CourseImportResult, type Offering, type Program, type Section, type SessionType, type Term, type TermType } from '../api/types'
 import { specializationsForDepartment } from '../api/specializationScope'
 import { EmptyState, ErrorNotice, Field, Modal, SkeletonCards, Spinner, StatusToggle } from '../components/ui'
 import { ComponentBadges, ComponentPicker } from '../components/TeachingComponents'
@@ -117,9 +117,9 @@ function availableCount(offerings: Offering[], courses: Course[], candidate: Aud
 }
 
 /** Where the user is in the Level → Program/Common → Department → Specialization drill-down, kept in the URL so refresh keeps it. */
-function navFromParams(params: URLSearchParams, programs: Program[]): Nav | null {
+function navFromParams(params: URLSearchParams, programs: Program[], termType?: TermType): Nav | null {
   const level = intParam(params, 'level')
-  if (level === null || !LEVELS.includes(level)) return null
+  if (level === null || !levelsForTerm(termType).includes(level)) return null
   const pick = (name: string): number | null | undefined => {
     if (params.get(name) === 'all') return null
     const id = intParam(params, name)
@@ -155,7 +155,7 @@ function TermOfferings() {
   const { data: sections = [] } = useSections(term?.academicYearId)
   // The drill-down position and the open "Set up" dialog live in the URL, so F5 / a shared link restores them.
   const { params, update } = useUrlParams()
-  const nav = navFromParams(params, programs)
+  const nav = navFromParams(params, programs, term?.type)
   const setNav = (next: Nav | null) => update(navToParams(next))
   const setupId = intParam(params, 'setup')
   const setSetupId = (id: number | null) => update({ setup: id })
@@ -222,7 +222,7 @@ function TermOfferings() {
       ) : searching ? (
         <SearchResults offerings={offerings} query={q} onSetup={setSetupId} />
       ) : nav === null ? (
-        <LevelGrid offerings={offerings} onOpen={(level) => setNav({ level })} />
+        <LevelGrid term={term} offerings={offerings} onOpen={(level) => setNav({ level })} />
       ) : nav.programId === undefined ? (
         <ContextGrid nav={nav} offerings={offerings} courses={courses} programs={programs} onOpen={(programId) => setNav({ ...nav, programId })} />
       ) : needsDepartment ? (
@@ -260,7 +260,7 @@ function CourseBrowserBreadcrumb({ nav, programs, sections, onNavigate }: { nav:
 
   const crumbs: { label: string; onClick?: () => void }[] = [
     { label: 'Courses & teaching', onClick: () => onNavigate(null) },
-    { label: `Level ${nav.level}`, onClick: () => onNavigate({ level: nav.level }) },
+    { label: levelLabel(nav.level), onClick: () => onNavigate({ level: nav.level }) },
   ]
   if (nav.programId !== undefined) {
     crumbs.push({
@@ -290,17 +290,21 @@ function CourseBrowserBreadcrumb({ nav, programs, sections, onNavigate }: { nav:
   )
 }
 
-function LevelGrid({ offerings, onOpen }: { offerings: Offering[]; onOpen: (level: number) => void }) {
+function LevelGrid({ term, offerings, onOpen }: { term: Term; offerings: Offering[]; onOpen: (level: number) => void }) {
+  const levels = levelsForTerm(term.type)
   return (
     <div className="browse-grid">
-      {LEVELS.map((level) => {
+      {levels.map((level) => {
         const ids = offeringIdsMatching(offerings, (a) => a.level === level)
         const programIds = new Set(
           offerings.flatMap((o) => o.audiences.filter((a) => a.level === level && a.programId !== null).map((a) => a.programId as number)),
         )
         return (
           <button key={level} className="browse-card" onClick={() => onOpen(level)}>
-            <span className="browse-card-title">Level {level}</span>
+            <span className="browse-card-title">
+              {levelLabel(level)}
+              {level === NEWCOMERS_LEVEL && <span className="newcomers-badge" style={{ marginLeft: 8, verticalAlign: 'middle' }}>Spring only</span>}
+            </span>
             <span className="browse-card-meta">
               {ids.size} course{ids.size !== 1 ? 's' : ''} · {programIds.size} program{programIds.size !== 1 ? 's' : ''}
             </span>
@@ -750,7 +754,7 @@ function OfferingCard({ offering, onSetup }: { offering: Offering; onSetup: () =
             <span key={a.id} className="badge">
               {a.programName ?? 'Common'}
               {a.specializationName ? ` · ${a.specializationName}` : ''}
-              {a.level ? ` · L${a.level}` : ''}
+              {a.level !== null ? ` · ${levelShortLabel(a.level)}` : ''}
             </span>
           ))}
         </div>

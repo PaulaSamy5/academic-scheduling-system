@@ -1,4 +1,4 @@
-import type { Audience, RoomAssignment } from './types'
+import { levelLabel, type Audience, type RoomAssignment } from './types.ts'
 
 /** What a schedule card shows, worked out once so the layout stays simple and the rules are testable. */
 
@@ -40,7 +40,7 @@ export function audienceLines(audiences: readonly Pick<Audience, 'programName' |
   const seen = new Set<string>()
   const all: string[] = []
   for (const a of audiences) {
-    const parts = [a.programName ?? 'All programs', a.level !== null ? `Level ${a.level}` : 'All levels']
+    const parts = [a.programName ?? 'All programs', a.level !== null ? levelLabel(a.level) : 'All levels']
     if (a.sectionName) parts.push(a.sectionName)
     if (a.specializationName) parts.push(a.specializationName)
     const line = parts.join(' · ')

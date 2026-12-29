@@ -16,7 +16,12 @@ export type SlotStatus = 'Available' | 'Warning' | 'Conflict'
 
 export const DAYS: TeachingDay[] = ['Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday']
 export const PERIODS = [1, 2, 3, 4, 5, 6, 7]
+export const NEWCOMERS_LEVEL = 0
 export const LEVELS = [1, 2, 3, 4]
+export const ALL_LEVELS = [NEWCOMERS_LEVEL, ...LEVELS]
+export const levelsForTerm = (termType?: TermType | null): number[] => (termType === 'Spring' ? ALL_LEVELS : LEVELS)
+export const levelLabel = (level: number): string => (level === NEWCOMERS_LEVEL ? 'Newcomers' : `Level ${level}`)
+export const levelShortLabel = (level: number): string => (level === NEWCOMERS_LEVEL ? 'Newcomers' : `L${level}`)
 export const SESSION_TYPES: SessionType[] = ['Lecture', 'Tutorial', 'Lab']
 
 /**

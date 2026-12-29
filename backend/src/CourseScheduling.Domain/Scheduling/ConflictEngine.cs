@@ -173,6 +173,12 @@ public static class ConflictEngine
                     $"{facts.DisplayName} belongs to a different academic year than this term."));
             }
 
+            if (facts.Level is { } groupLevel && !SchedulingRules.IsLevelAllowedInTerm(groupLevel, schedule.TermType))
+            {
+                issues.Add(Conflict(IssueCodes.GroupWrongTerm, "R-ACAD-08",
+                    $"{facts.DisplayName} is a Newcomers group and can only be scheduled in the Spring term."));
+            }
+
             if (facts.IsArchived && group.IsNewAssignment)
             {
                 issues.Add(Conflict(IssueCodes.GroupArchived, "R-GRP-11", $"{facts.DisplayName} is archived and cannot be scheduled."));

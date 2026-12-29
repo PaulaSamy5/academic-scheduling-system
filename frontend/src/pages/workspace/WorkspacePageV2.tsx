@@ -42,7 +42,7 @@ import {
 import { Link } from 'react-router-dom'
 import { ApiError } from '../../api/client'
 import { keys, schedulingApi, useCourses, useGroups, useLectureSplits, useOfferings, usePrograms, useSections, useTimetable } from '../../api/hooks'
-import { LEVELS, periodsFor, typesOffered } from '../../api/types'
+import { LEVELS, NEWCOMERS_LEVEL, levelLabel, periodsFor, typesOffered } from '../../api/types'
 import { groupsOf, programTabs, resolveSelection, type TabSelection } from '../../api/programTabs'
 import FilterSelect, { type FilterOption } from '../../components/FilterSelect'
 import { groupChipLabel, groupShortName } from '../../api/cardModel'
@@ -256,8 +256,14 @@ export default function WorkspacePageV2() {
 
   // ── Program / Level / Group selection ────────────────────────────────────
   // Program tabs come first: the tab picks the program, then Level, then (Level 3-4: Department →) Group, all inside it.
-  // Levels 1–4 are fixed (R-ACAD-08), so the Level timetable is available even before any group exists.
-  const availableLevels = LEVELS
+  // Levels 1–4 are always available (R-ACAD-08). Newcomers is optional and Spring-only: it appears before Level 1 only in
+  // Spring when this year already has Newcomers groups or offerings.
+  const hasNewcomers = term?.type === 'Spring' && (
+    allGroups.some((g) => !g.isArchived && g.level === NEWCOMERS_LEVEL)
+    || sections.some((s) => s.level === NEWCOMERS_LEVEL)
+    || offerings.some((o) => o.audiences.some((a) => a.level === NEWCOMERS_LEVEL))
+  )
+  const availableLevels = useMemo(() => (hasNewcomers ? [NEWCOMERS_LEVEL, ...LEVELS] : LEVELS), [hasNewcomers])
   // The selected program, level and group live in the URL (?program=…&level=…&group=…), so a refresh or a shared link restores them.
   const { params, update } = useUrlParams()
   const urlLevel = intParam(params, 'level')
@@ -269,7 +275,7 @@ export default function WorkspacePageV2() {
   // Never a program that has no tab (an old link, a deleted program): the first tab (Business) stands in for it.
   const activeProgram = tabs.find((t) => t.id === urlProgram)?.id ?? tabs[0]?.id ?? null
   const activeTab = tabs.find((t) => t.id === activeProgram) ?? null
-  const selectedLevel = urlLevel !== null && availableLevels.includes(urlLevel) ? urlLevel : availableLevels[0]
+  const selectedLevel = urlLevel !== null && availableLevels.includes(urlLevel) ? urlLevel : (availableLevels.includes(LEVELS[0]) ? LEVELS[0] : availableLevels[0])
 
   // Each tab keeps its own Level and Group for this page session, so coming back to a tab finds it as it was left.
   const tabMemory = useRef(new Map<number, TabSelection>())
@@ -372,7 +378,7 @@ export default function WorkspacePageV2() {
       // The group lists are already refreshed, so the new group exists here. It becomes the selected one (a level that had
       // none now schedules by group). Existing sessions are untouched: assign the group to them from the session's Assign groups.
       update({ group: group.id })
-      toast.success(`Added ${group.displayName}${levelWasUndivided ? `. Level ${selectedLevel} now schedules by group.` : '.'}`)
+      toast.success(`Added ${group.displayName}${levelWasUndivided ? `. ${levelLabel(selectedLevel)} now schedules by group.` : '.'}`)
     },
     onFailed: (text) => toast.error(`Group not added: ${text}`),
   })
@@ -639,7 +645,7 @@ export default function WorkspacePageV2() {
     setCompact(next)
   }
   // What is on screen, in words: used by the export title and by the one-line summary shown while the header is hidden.
-  const scopeLabel = [activeTab?.name, selectedLevel !== undefined ? `Level ${selectedLevel}` : null, selectedGroup ? `Group ${selectedGroup.name}` : null].filter(Boolean).join(' · ')
+  const scopeLabel = [activeTab?.name, selectedLevel !== undefined ? levelLabel(selectedLevel) : null, selectedGroup ? `Group ${selectedGroup.name}` : null].filter(Boolean).join(' · ')
 
   // ── Narrowing the "To schedule" list: by kind of session and by a search. Only what is shown changes. ──
   const [cardType, setCardType] = useState<TypeFilter>('all')
@@ -665,7 +671,7 @@ export default function WorkspacePageV2() {
 
   // Level and Group dropdown options. Groups come from the selected program and level only; a Level 3-4 group is listed
   // under its Department (and shows its Specialization), Level 1-2 groups have none.
-  const levelOptions: FilterOption<number>[] = availableLevels.map((l) => ({ value: l, label: `Level ${l}` }))
+  const levelOptions: FilterOption<number>[] = availableLevels.map((l) => ({ value: l, label: levelLabel(l) }))
   const groupOptions: FilterOption<number>[] = levelGroups.map((g) => ({
     value: g.id,
     label: groupChipLabel(g.displayName),
@@ -805,7 +811,7 @@ export default function WorkspacePageV2() {
                 onChange={(id) => update({ group: id })}
               />
             ) : (
-              <span className="tt-filter-note">{tabsReady ? `No groups in ${activeTab?.name ?? 'this program'} at Level ${selectedLevel}` : 'Loading…'}</span>
+              <span className="tt-filter-note">{tabsReady ? `No groups in ${activeTab?.name ?? 'this program'} at ${levelLabel(selectedLevel)}` : 'Loading…'}</span>
             )}
           </div>
 
@@ -815,7 +821,7 @@ export default function WorkspacePageV2() {
             className="tt-addgroup tt-split-btn"
             disabled={activeProgram === null || !term}
             onClick={() => setSplitOpen({ offeringId: null })}
-            title={`Divide a course's lecture audience into separate lectures for ${activeTab?.name ?? 'this program'}, Level ${selectedLevel}, and schedule each one on its own`}
+            title={`Divide a course's lecture audience into separate lectures for ${activeTab?.name ?? 'this program'}, ${levelLabel(selectedLevel)}, and schedule each one on its own`}
           >
             <Scissors size={14} aria-hidden="true" /> Lecture Splitting
             {attentionPlans.length > 0 && <span className="tt-split-badge" title={`${attentionPlans.length} lecture split${attentionPlans.length === 1 ? '' : 's'} need attention`}>{attentionPlans.length}</span>}
@@ -824,7 +830,7 @@ export default function WorkspacePageV2() {
           <span className="tt-addgroup-wrap">
             <AddGroupButton
               ctl={addGroup}
-              label={`Add the next group to Level ${selectedLevel} of ${year?.label ?? 'this year'}, without leaving the timetable`}
+              label={`Add the next group to ${levelLabel(selectedLevel)} of ${year?.label ?? 'this year'}, without leaving the timetable`}
             />
             <AddGroupPopover ctl={addGroup} year={year?.label ?? ''} level={selectedLevel} />
           </span>

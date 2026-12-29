@@ -31,7 +31,7 @@ internal sealed class OfferingAudienceConfiguration : IEntityTypeConfiguration<O
     {
         b.ToTable("offering_audiences", t =>
         {
-            t.HasCheckConstraint("ck_offering_audiences_level", $"level IS NULL OR level BETWEEN {SchedulingRules.MinLevel} AND {SchedulingRules.MaxLevel}");
+            t.HasCheckConstraint("ck_offering_audiences_level", $"level IS NULL OR level BETWEEN {SchedulingRules.NewcomersLevel} AND {SchedulingRules.MaxLevel}");
             // A null program means "common to every Program at this Level" (R-ACAD-09): Level is then required,
             // and a specialization or department (which always belong to one Program) cannot be set.
             t.HasCheckConstraint("ck_offering_audiences_common_requires_level", "program_id IS NOT NULL OR level IS NOT NULL");
@@ -147,7 +147,7 @@ internal sealed class LectureSplitPlanConfiguration : IEntityTypeConfiguration<L
     public void Configure(EntityTypeBuilder<LectureSplitPlan> b)
     {
         b.ToTable("lecture_split_plans", t =>
-            t.HasCheckConstraint("ck_lecture_split_plans_level", $"level BETWEEN {SchedulingRules.MinLevel} AND {SchedulingRules.MaxLevel}"));
+            t.HasCheckConstraint("ck_lecture_split_plans_level", $"level BETWEEN {SchedulingRules.NewcomersLevel} AND {SchedulingRules.MaxLevel}"));
         b.Property(x => x.Version).HasDefaultValue(1).IsConcurrencyToken();
         // The plan is part of the offering's setup, so it goes with the offering; sessions keep the offering (and its plan's batches) in place anyway.
         b.HasOne(x => x.Offering).WithMany().HasForeignKey(x => x.OfferingId).OnDelete(DeleteBehavior.Cascade);

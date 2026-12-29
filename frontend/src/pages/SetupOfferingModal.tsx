@@ -38,7 +38,7 @@ import type {
   Staff,
   Term,
 } from '../api/types'
-import { COMPONENT_LABEL, employmentTypeLabel, LEVELS, roleLabel, typesOffered, type SessionType } from '../api/types'
+import { COMPONENT_LABEL, employmentTypeLabel, levelLabel, levelShortLabel, levelsForTerm, roleLabel, typesOffered, type SessionType } from '../api/types'
 import { specializationsForDepartment } from '../api/specializationScope'
 import { ErrorNotice, Field } from '../components/ui'
 import './setup-offering.css'
@@ -288,8 +288,9 @@ function AudienceSection({
   const levelClosed = (programId: number, lvl: number) =>
     !!clashFor(programId, lvl, null) && deptsAt(programId, lvl).every((d) => !!clashFor(programId, lvl, d.id))
 
-  const commonClosed = LEVELS.every((l) => !!clashFor(null, l, null))
-  const programClosed = (p: Program) => LEVELS.every((l) => levelClosed(p.id, l))
+  const termLevels = levelsForTerm(term.type)
+  const commonClosed = termLevels.every((l) => !!clashFor(null, l, null))
+  const programClosed = (p: Program) => termLevels.every((l) => levelClosed(p.id, l))
 
   const currentBlocked =
     programSel !== '' && level !== '' &&
@@ -301,10 +302,10 @@ function AudienceSection({
   const unavailable: { label: string; reason: string }[] = []
   if (programSel !== '') {
     const owner = isCommon ? null : (programSel as number)
-    for (const l of LEVELS) {
+    for (const l of termLevels) {
       const closed = isCommon ? !!clashFor(null, l, null) : levelClosed(owner!, l)
       const reason = closed ? reasonText(owner, l, null) : null
-      if (reason) unavailable.push({ label: `Level ${l}`, reason })
+      if (reason) unavailable.push({ label: levelLabel(l), reason })
     }
     if (!isCommon && level !== '') {
       if (programSections.length > 0) {
@@ -372,7 +373,7 @@ function AudienceSection({
             <div key={a.id} className="som-audience-chip">
               <div className="som-audience-chip-tags">
                 <span className="som-chip-tag som-chip-accent">{a.programName ?? 'Common'}</span>
-                {a.level && <span className="som-chip-tag">L{a.level}</span>}
+                {a.level !== null && <span className="som-chip-tag">{levelShortLabel(a.level)}</span>}
                 {a.sectionName && <span className="som-chip-tag som-chip-info">{a.sectionName}</span>}
                 {a.specializationName && <span className="som-chip-tag">{a.specializationName}</span>}
               </div>
@@ -432,11 +433,11 @@ function AudienceSection({
               }}
             >
               <option value="" disabled>Choose a level…</option>
-              {LEVELS.map((l) => {
+              {termLevels.map((l) => {
                 const closed = isCommon ? !!clashFor(null, l, null) : !!program && levelClosed(program.id, l)
                 return (
                   <option key={l} value={l} disabled={closed}>
-                    Level {l}{closed ? ' — already assigned' : ''}
+                    {levelLabel(l)}{closed ? ' — already assigned' : ''}
                   </option>
                 )
               })}

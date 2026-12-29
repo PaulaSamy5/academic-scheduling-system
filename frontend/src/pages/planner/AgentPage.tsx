@@ -235,7 +235,7 @@ export default function AgentPage() {
               <strong>{s.levels}</strong>
               <div className="pl-chips" role="group" aria-label={s.levels}>
                 <button type="button" className={`pl-chip ${scope.levels.length === 0 ? 'on' : ''}`} onClick={() => setScope({ ...scope, levels: [] })}>{s.allLevels}</button>
-                {[1, 2, 3, 4].map((l) => (
+                {(term.type === 'Spring' ? [0, 1, 2, 3, 4] : [1, 2, 3, 4]).map((l) => (
                   <button key={l} type="button" className={`pl-chip ${scope.levels.includes(l) ? 'on' : ''}`} aria-pressed={scope.levels.includes(l)}
                     onClick={() => setScope({ ...scope, levels: scope.levels.includes(l) ? scope.levels.filter((x) => x !== l) : [...scope.levels, l] })}>{levelName(lang, l)}</button>
                 ))}

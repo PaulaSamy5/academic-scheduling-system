@@ -8,7 +8,7 @@ import {
   FIT_TEXT, buildSaveRequest, canSave, coverage, draftsFromPlan, isDirty, newDraft, ownerIndex, reviewComplete, toBatchInputs,
   type DraftBatch, type ReviewChoices,
 } from '../../../api/lectureSplit'
-import type { LectureSplitPlan, LectureSplitPreview, LectureSplitProblem, LectureSplitSummary } from '../../../api/types'
+import { levelLabel, type LectureSplitPlan, type LectureSplitPreview, type LectureSplitProblem, type LectureSplitSummary } from '../../../api/types'
 import { Modal, Spinner } from '../../../components/ui'
 import { useToast } from '../../../components/toast'
 import BatchEditor, { sessionLine } from './BatchEditor'
@@ -257,7 +257,7 @@ export default function LectureSplitDialog({
   ) : undefined
 
   return (
-    <Modal wide className="ls-dialog" title={title} subtitle={`${programName} · Level ${level} · ${termLabel}`} onClose={onClose} dirty={dirty && !reviewing} busy={busy} footer={footer}>
+    <Modal wide className="ls-dialog" title={title} subtitle={`${programName} · ${levelLabel(level)} · ${termLabel}`} onClose={onClose} dirty={dirty && !reviewing} busy={busy} footer={footer}>
       {courses.length === 0 ? (
         <div className="ls-empty"><Info size={18} aria-hidden="true" /> No course is offered to {programName} at Level {level} yet. Set a course audience under Courses &amp; teaching first.</div>
       ) : (

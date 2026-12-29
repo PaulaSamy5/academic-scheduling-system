@@ -98,7 +98,7 @@ public sealed class ProgramsController(SchedulingDbContext db) : ControllerBase
         var section = await db.Sections.FirstOrDefaultAsync(s => s.Id == sectionId, ct)
             ?? throw BusinessRuleException.NotFound("Department");
         var name = Text.Required(request.Name, "Specialization name");
-        if (request.MinimumLevel is not { } minimumLevel || !SchedulingRules.IsValidLevel(minimumLevel))
+        if (request.MinimumLevel is not { } minimumLevel || !SchedulingRules.IsSpecializationLevel(minimumLevel))
         {
             throw new BusinessRuleException("Choose the Level (1–4) where this specialization starts.");
         }
@@ -159,7 +159,7 @@ public sealed class ProgramsController(SchedulingDbContext db) : ControllerBase
 
         if (request.MinimumLevel is { } newMinimum && newMinimum != specialization.MinimumLevel)
         {
-            if (!SchedulingRules.IsValidLevel(newMinimum))
+            if (!SchedulingRules.IsSpecializationLevel(newMinimum))
             {
                 throw new BusinessRuleException("Level must be 1, 2, 3 or 4.");
             }
@@ -220,6 +220,11 @@ public sealed class ProgramsController(SchedulingDbContext db) : ControllerBase
 
     private static void EnsureStartsWithinDepartment(StudentGroupSection section, int minimumLevel)
     {
+        if (section.Level == SchedulingRules.NewcomersLevel)
+        {
+            throw new BusinessRuleException("Specializations are only available for Levels 1–4, not Newcomers.");
+        }
+
         if (minimumLevel < section.Level)
         {
             throw new BusinessRuleException(

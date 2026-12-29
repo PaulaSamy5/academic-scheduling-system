@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { BookOpen, Search, Star } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import type { Offering, Program } from '../../api/types'
+import { LEVELS, NEWCOMERS_LEVEL, levelLabel, levelShortLabel, type Offering, type Program } from '../../api/types'
 import { EmptyState } from '../../components/ui'
 
 /** The draggable-course source: one Card per course offered this term (R-SES-02). */
@@ -20,7 +20,7 @@ export default function CourseCardList({ offerings, programs, selectedId, onSele
       if (q && !`${o.courseCode} ${o.courseName}`.toLowerCase().includes(q)) return false
       if (!audience) return true
       const [programId, level] = audience.split(':').map(Number)
-      return o.audiences.some((a) => (a.programId === programId || a.programId === null) && (!level || a.level === level))
+      return o.audiences.some((a) => (a.programId === programId || a.programId === null) && (level === -1 || a.level === level))
     })
   }, [offerings, query, audience])
 
@@ -39,8 +39,8 @@ export default function CourseCardList({ offerings, programs, selectedId, onSele
         <option value="">All programs and levels</option>
         {programs.map((p) => (
           <optgroup key={p.id} label={p.name}>
-            <option value={`${p.id}:0`}>{p.name} — all levels</option>
-            {[1, 2, 3, 4].map((l) => <option key={l} value={`${p.id}:${l}`}>{p.name} — Level {l}</option>)}
+            <option value={`${p.id}:-1`}>{p.name} — all levels</option>
+            {[NEWCOMERS_LEVEL, ...LEVELS].map((l) => <option key={l} value={`${p.id}:${l}`}>{p.name} — {levelLabel(l)}</option>)}
           </optgroup>
         ))}
       </select>
@@ -60,7 +60,7 @@ export default function CourseCardList({ offerings, programs, selectedId, onSele
             <span className="course-name">{o.courseName}</span>
             <span className="faint">
               {primary ? <><Star size={10} /> {primary.fullName}</> : 'No doctor assigned'}
-              {o.audiences.length > 0 && ` · ${o.audiences.map((a) => `${a.programName ?? 'Common'}${a.level ? ` L${a.level}` : ''}`).join(', ')}`}
+              {o.audiences.length > 0 && ` · ${o.audiences.map((a) => `${a.programName ?? 'Common'}${a.level !== null ? ` ${levelShortLabel(a.level)}` : ''}`).join(', ')}`}
             </span>
           </button>
         )

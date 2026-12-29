@@ -415,7 +415,7 @@ public sealed class CourseAudienceImportService(SchedulingDbContext db, CourseCo
     }
 
     /// <summary>A resolved audience: Common (no program), or a program at a level, optionally narrowed.</summary>
-    private sealed record AudienceKey(int? ProgramId, int Level, int? SectionId, int? SpecializationId)
+    private sealed record AudienceKey(int? ProgramId, int? Level, int? SectionId, int? SpecializationId)
     {
         public AudienceScope Scope => new(ProgramId, Level, SectionId);
     }
@@ -423,7 +423,7 @@ public sealed class CourseAudienceImportService(SchedulingDbContext db, CourseCo
     private sealed record HeldAudience(int? ProgramId, int? Level, int? SectionId, int? SpecializationId, int? FromRow)
     {
         public AudienceScope Scope => new(ProgramId, Level, SectionId);
-        public AudienceKey Key => new(ProgramId, Level ?? 0, SectionId, SpecializationId);
+        public AudienceKey Key => new(ProgramId, Level, SectionId, SpecializationId);
         public bool Same(AudienceKey k) => ProgramId == k.ProgramId && Level == k.Level && SectionId == k.SectionId && SpecializationId == k.SpecializationId;
     }
 
@@ -478,13 +478,27 @@ public sealed class CourseAudienceImportService(SchedulingDbContext db, CourseCo
                 return Outcome.Fail($"Unknown Audience Type “{typeText}” (use Common / General, Program-wide, Department or Specialization).");
             }
 
-            var levelMatch = levelText is null ? null : Regex.Match(levelText, @"\d+");
-            if (levelMatch is not { Success: true } || !SchedulingRules.IsValidLevel(int.Parse(levelMatch.Value, CultureInfo.InvariantCulture)))
+            var isNewcomers = levelText is not null && Norm(levelText).Contains("newcomer");
+            int level;
+            if (isNewcomers)
             {
-                return Outcome.Fail(levelText is null ? "The Level is empty (it is required)." : $"“{levelText}” is not a valid Level (1–4).");
+                level = SchedulingRules.NewcomersLevel;
+            }
+            else
+            {
+                var levelMatch = levelText is null ? null : Regex.Match(levelText, @"\d+");
+                if (levelMatch is not { Success: true } || !SchedulingRules.IsValidLevel(int.Parse(levelMatch.Value, CultureInfo.InvariantCulture)))
+                {
+                    return Outcome.Fail(levelText is null ? "The Level is empty (it is required)." : $"“{levelText}” is not a valid Level (Newcomers or 1–4).");
+                }
+
+                level = int.Parse(levelMatch.Value, CultureInfo.InvariantCulture);
             }
 
-            var level = int.Parse(levelMatch.Value, CultureInfo.InvariantCulture);
+            if (!SchedulingRules.IsLevelAllowedInTerm(level, Term.Type))
+            {
+                return Outcome.Fail("Newcomers is only available in the Spring term.");
+            }
 
             if (kind == "common" && programText is null)
             {
@@ -579,7 +593,7 @@ public sealed class CourseAudienceImportService(SchedulingDbContext db, CourseCo
 
         private Outcome NeedChoice(AcademicProgram program, int level, List<StudentGroupSection> depts, string message, string? written)
         {
-            var options = new List<ImportChoiceDto> { new("program", $"Program-wide ({program.Name}, Level {level})") };
+            var options = new List<ImportChoiceDto> { new("program", $"Program-wide ({program.Name}, {SchedulingRules.FormatLevel(level)})") };
             foreach (var d in depts.OrderBy(d => d.Name))
             {
                 options.Add(new($"dept:{d.Id}", $"Department: {d.Name}"));
@@ -626,15 +640,16 @@ public sealed class CourseAudienceImportService(SchedulingDbContext db, CourseCo
 
         public string Describe(AudienceKey k)
         {
+            var levelLabel = k.Level is { } l ? SchedulingRules.FormatLevel(l) : "every level";
             if (k.ProgramId is null)
             {
-                return $"Common · Level {k.Level}";
+                return $"Common · {levelLabel}";
             }
 
             var parts = new List<string?>
             {
                 programs.FirstOrDefault(p => p.Id == k.ProgramId)?.Name,
-                k.Level == 0 ? "every level" : $"Level {k.Level}",
+                levelLabel,
                 k.SectionId is { } s ? $"Department {sections.FirstOrDefault(x => x.Id == s)?.Name ?? $"#{s}"}" : null,
                 k.SpecializationId is { } sp ? $"Specialization {specializations.FirstOrDefault(x => x.Id == sp)?.Name ?? $"#{sp}"}" : null,
             };

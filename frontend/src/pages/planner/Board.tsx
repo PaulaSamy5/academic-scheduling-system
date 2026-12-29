@@ -7,7 +7,7 @@ import {
   type BoardCell, type BoardView, type GroupDays, type Placement, type PlannerRoom, type PlannerUnit, type PlannerValidation, type ViewKind,
 } from '../../api/planner'
 import { DAYS, PERIODS, type TeachingDay } from '../../api/types'
-import { dayName, daysList, STRINGS, typeName, type Lang } from './i18n'
+import { dayName, daysList, levelName, STRINGS, typeName, type Lang } from './i18n'
 
 const LANE_HEIGHT = 58
 
@@ -136,7 +136,7 @@ export default function Board({ lang, units, rooms, groupDays, reference, workin
             )}
             <select className="select" aria-label={s.level} value={level} onChange={(e) => { const v = e.target.value === 'all' ? 'all' : Number(e.target.value); setLevel(v); onView({ kind: 'group', id: groupOptions.find((g) => (programId === 'all' || g.programId === programId) && (v === 'all' || g.level === v))?.id ?? null }) }}>
               <option value="all">{s.allLevels}</option>
-              {levels.map((l) => <option key={l} value={l}>{lang === 'ar' ? `سنة ${['', 'أولى', 'تانية', 'تالتة', 'رابعة'][l]}` : `Level ${l}`}</option>)}
+              {levels.map((l) => <option key={l} value={l}>{levelName(lang, l)}</option>)}
             </select>
             <select className="select pl-grow" aria-label={s.group} value={view.id ?? ''} onChange={(e) => onView({ kind: 'group', id: e.target.value === '' ? null : Number(e.target.value) })}>
               <option value="">{s.allGroups}</option>

@@ -1,4 +1,4 @@
-import type { Group, Program, Section } from './types'
+import { levelLabel, type Group, type Program, type Section } from './types.ts'
 import { compareGroups } from './groupOrder.ts'
 
 /**
@@ -151,7 +151,7 @@ export function breadcrumb(data: AudienceData, selection: AudienceSelection, con
   const s = resolve(selection, context, data)
   const out: { step: 'program' | 'level' | 'department' | 'specialization'; label: string; locked: boolean }[] = []
   if (s.programId !== null) out.push({ step: 'program', label: data.programs.find((p) => p.id === s.programId)?.name ?? `Program ${s.programId}`, locked: context.lockedProgramId != null || programOptions(data).length === 1 })
-  if (s.level !== null) out.push({ step: 'level', label: `Level ${s.level}`, locked: context.lockedLevel != null || (s.programId !== null && levelOptions(data, s.programId).length === 1) })
+  if (s.level !== null) out.push({ step: 'level', label: levelLabel(s.level), locked: context.lockedLevel != null || (s.programId !== null && levelOptions(data, s.programId).length === 1) })
   if (s.departmentId !== null) out.push({ step: 'department', label: data.sections.find((d) => d.id === s.departmentId)?.name ?? `Department ${s.departmentId}`, locked: false })
   if (s.specializationId !== null) {
     const name = data.programs.flatMap((p) => p.specializations).find((x) => x.id === s.specializationId)?.name

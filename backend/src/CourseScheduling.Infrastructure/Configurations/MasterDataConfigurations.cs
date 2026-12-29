@@ -115,7 +115,7 @@ internal sealed class StudentGroupSectionConfiguration : IEntityTypeConfiguratio
     public void Configure(EntityTypeBuilder<StudentGroupSection> b)
     {
         b.ToTable("group_sections", t =>
-            t.HasCheckConstraint("ck_group_sections_level", $"level BETWEEN {SchedulingRules.MinLevel} AND {SchedulingRules.MaxLevel}"));
+            t.HasCheckConstraint("ck_group_sections_level", $"level BETWEEN {SchedulingRules.NewcomersLevel} AND {SchedulingRules.MaxLevel}"));
         b.Property(x => x.Name).HasMaxLength(100);
         b.HasOne(x => x.AcademicYear).WithMany().HasForeignKey(x => x.AcademicYearId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne(x => x.Program).WithMany().HasForeignKey(x => x.ProgramId).OnDelete(DeleteBehavior.Restrict);
@@ -130,7 +130,7 @@ internal sealed class StudentGroupConfiguration : IEntityTypeConfiguration<Stude
     {
         b.ToTable("groups", t =>
         {
-            t.HasCheckConstraint("ck_groups_level", $"level IS NULL OR level BETWEEN {SchedulingRules.MinLevel} AND {SchedulingRules.MaxLevel}");
+            t.HasCheckConstraint("ck_groups_level", $"level IS NULL OR level BETWEEN {SchedulingRules.NewcomersLevel} AND {SchedulingRules.MaxLevel}");
             t.HasCheckConstraint("ck_groups_student_count", "student_count IS NULL OR student_count > 0");
             // A Specialization only ever exists inside a Department: enforced together with the one-table-can't-
             // express "no Department at this Program+Level" mutual-exclusivity rule in GroupsController/

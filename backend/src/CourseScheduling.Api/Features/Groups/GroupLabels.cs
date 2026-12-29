@@ -1,3 +1,4 @@
+using CourseScheduling.Domain;
 using CourseScheduling.Domain.Entities;
 
 namespace CourseScheduling.Api.Features.Groups;
@@ -16,7 +17,7 @@ public static class GroupLabels
 
         if (group.Level is { } level)
         {
-            parts.Add($"L{level}");
+            parts.Add(SchedulingRules.FormatShortLevel(level));
         }
 
         return string.Join(" · ", parts);

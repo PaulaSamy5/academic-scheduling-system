@@ -5,7 +5,7 @@ import {
   levelOptions, nextStep, pickerSteps, programOptions, resolve, specializationOptions, type AudienceContext, type AudienceData, type AudienceSelection,
 } from '../api/audienceSelection'
 import { groupChipLabel } from '../api/cardModel'
-import type { Group } from '../api/types'
+import { levelLabel, type Group } from '../api/types'
 import './audience-picker.css'
 
 const STEP_TITLE = { program: 'Choose a program', level: 'Choose a level', department: 'Choose a department', group: 'Choose groups' } as const
@@ -43,7 +43,7 @@ export default function AudiencePicker({ data, context = {}, selected, mode, onA
 
   const options =
     step === 'program' ? programOptions(data).map((p) => ({ key: p.id, label: p.name, onPick: () => setSel(chooseProgram(sel, p.id)) }))
-    : step === 'level' ? levelOptions(data, eff.programId).map((l) => ({ key: l, label: `Level ${l}`, onPick: () => setSel(chooseLevel(sel, l)) }))
+    : step === 'level' ? levelOptions(data, eff.programId).map((l) => ({ key: l, label: levelLabel(l), onPick: () => setSel(chooseLevel(sel, l)) }))
     : step === 'department' ? departmentOptions(data, eff.programId, eff.level).map((d) => ({ key: d.id, label: d.name, onPick: () => setSel(chooseDepartment(sel, d.id)) }))
     : []
 

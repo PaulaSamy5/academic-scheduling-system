@@ -463,7 +463,7 @@ namespace CourseScheduling.Infrastructure.Migrations
 
                     b.ToTable("lecture_split_plans", null, t =>
                         {
-                            t.HasCheckConstraint("ck_lecture_split_plans_level", "level BETWEEN 1 AND 4");
+                            t.HasCheckConstraint("ck_lecture_split_plans_level", "level BETWEEN 0 AND 4");
                         });
                 });
 
@@ -522,7 +522,7 @@ namespace CourseScheduling.Infrastructure.Migrations
 
                             t.HasCheckConstraint("ck_offering_audiences_common_requires_level", "program_id IS NOT NULL OR level IS NOT NULL");
 
-                            t.HasCheckConstraint("ck_offering_audiences_level", "level IS NULL OR level BETWEEN 1 AND 4");
+                            t.HasCheckConstraint("ck_offering_audiences_level", "level IS NULL OR level BETWEEN 0 AND 4");
                         });
                 });
 
@@ -1233,7 +1233,7 @@ namespace CourseScheduling.Infrastructure.Migrations
 
                     b.ToTable("groups", null, t =>
                         {
-                            t.HasCheckConstraint("ck_groups_level", "level IS NULL OR level BETWEEN 1 AND 4");
+                            t.HasCheckConstraint("ck_groups_level", "level IS NULL OR level BETWEEN 0 AND 4");
 
                             t.HasCheckConstraint("ck_groups_specialization_needs_section", "specialization_id IS NULL OR section_id IS NOT NULL");
 
@@ -1280,7 +1280,7 @@ namespace CourseScheduling.Infrastructure.Migrations
 
                     b.ToTable("group_sections", null, t =>
                         {
-                            t.HasCheckConstraint("ck_group_sections_level", "level BETWEEN 1 AND 4");
+                            t.HasCheckConstraint("ck_group_sections_level", "level BETWEEN 0 AND 4");
                         });
                 });
 
