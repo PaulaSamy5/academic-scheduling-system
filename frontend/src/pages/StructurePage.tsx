@@ -5,6 +5,7 @@ import { api } from '../api/client'
 import { keys, useApiMutation, useGroups, usePrograms, useSections } from '../api/hooks'
 import { ALL_LEVELS, LEVELS, NEWCOMERS_LEVEL, levelLabel, levelShortLabel, type Group, type Program, type Section, type Specialization } from '../api/types'
 import { EmptyState, ErrorNotice, Field, Modal, Segmented, SkeletonCards } from '../components/ui'
+import NewYearDialog from '../components/NewYearDialog'
 import { specializationsForDepartment } from '../api/specializationScope'
 import { nextGroupName } from './groupNaming'
 import { useTermSelection } from '../state/TermContext'
@@ -730,24 +731,6 @@ function ConfirmDeleteDialog({ title, message, error, isPending, onConfirm, onCl
     </>}>
       <ErrorNotice error={error} />
       <p>{message}</p>
-    </Modal>
-  )
-}
-
-function NewYearDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (yearId: number) => void }) {
-  const [startYear, setStartYear] = useState(new Date().getFullYear())
-  const create = useApiMutation(() => api.post<{ id: number }>('/api/academic-years', { startYear }), [keys.years], undefined, {
-    successMessage: `Academic year ${startYear}/${startYear + 1} created`,
-  })
-  return (
-    <Modal title="New academic year" onClose={onClose} footer={<>
-      <button className="btn" onClick={onClose}>Cancel</button>
-      <button className="btn btn-primary" disabled={create.isPending} onClick={() => create.mutate(undefined, { onSuccess: (y) => { onCreated(y.id); onClose() } })}>Create {startYear}/{startYear + 1}</button>
-    </>}>
-      <ErrorNotice error={create.error} />
-      <Field label="Starting year" hint={`Creates academic year ${startYear}/${startYear + 1}.`}>
-        <input className="input" type="number" value={startYear} onChange={(e) => setStartYear(Number(e.target.value))} />
-      </Field>
     </Modal>
   )
 }

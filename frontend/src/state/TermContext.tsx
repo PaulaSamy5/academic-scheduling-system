@@ -9,6 +9,7 @@ interface TermContextValue {
   term: Term | undefined
   selectYear: (yearId: number) => void
   selectTerm: (termId: number) => void
+  selectYearTerm: (yearId: number, termId: number | undefined) => void
 }
 
 const TermContext = createContext<TermContextValue | null>(null)
@@ -48,6 +49,7 @@ export function TermProvider({ children }: { children: ReactNode }) {
       term,
       selectYear: (yearId) => setSelection({ yearId, termId: years.find((y) => y.id === yearId)?.terms[0]?.id }),
       selectTerm: (termId) => setSelection((s) => ({ ...s, termId })),
+      selectYearTerm: (yearId, termId) => setSelection({ yearId, termId }),
     }),
     [years, isLoading, year, term],
   )
