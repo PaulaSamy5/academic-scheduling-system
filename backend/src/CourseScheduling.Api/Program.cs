@@ -40,6 +40,7 @@ builder.Services.AddScoped<CourseScheduling.Api.Features.Planner.PlannerService>
 builder.Services.AddScoped<CourseScheduling.Api.Features.Planner.PlannerChatService>();
 builder.Services.AddScoped<CourseScheduling.Api.Features.LectureSplitting.LectureSplitService>();
 builder.Services.AddScoped<TimetableImportService>();
+builder.Services.AddScoped<CourseScheduling.Api.Features.ExcelTimetableImport.ExcelTimetableImportService>();
 builder.Services.AddScoped<CourseScheduling.Api.Features.CourseAudienceImport.CourseAudienceImportService>();
 
 builder.Services.AddControllers()

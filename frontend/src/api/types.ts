@@ -895,3 +895,189 @@ export interface LectureSplitProblem {
   currentImpactHash: string | null
   currentVersion: number | null
 }
+
+// ── Excel Timetable Import ───────────────────────────────────────────────────
+
+export interface ExcelSheetInfo {
+  name: string
+  rowCount: number
+  columnCount: number
+  mergedCellCount: number
+}
+
+export interface ExcelInspectResult {
+  fileName: string
+  termLabel: string
+  termHasExistingSessions: boolean
+  existingSessionCount: number
+  sheets: ExcelSheetInfo[]
+  suggestedCoursesSheet: string | null
+  suggestedStaffSheet: string | null
+}
+
+export interface NewRoomDraft {
+  code: string
+  type: RoomType
+}
+
+export interface NewStaffDraft {
+  fullName: string
+  role: StaffRole
+  email?: string | null
+  employmentType: EmploymentType
+}
+
+export interface NewCourseDraft {
+  code: string
+  name: string
+  lecturePeriods: number
+  components: SessionType[]
+}
+
+export interface NewGroupDraft {
+  name: string
+  programId: number | null
+  level: number | null
+  studentCount?: number | null
+}
+
+export type ExcelEntityKind = 'staff' | 'room' | 'course' | 'group'
+export type ExcelEntityAction = 'link' | 'create' | 'tba' | 'skip'
+
+export interface ExcelEntityResolution {
+  kind: ExcelEntityKind
+  key: string
+  action: ExcelEntityAction
+  existingId?: number | null
+  newRoom?: NewRoomDraft | null
+  newStaff?: NewStaffDraft | null
+  newCourse?: NewCourseDraft | null
+  newGroup?: NewGroupDraft | null
+}
+
+export type ExcelDecisionKind = 'sessionType' | 'noGroup' | 'adjacentMerge' | 'linePair'
+
+export interface ExcelCellDecision {
+  kind: ExcelDecisionKind
+  key: string
+  choice: string
+}
+
+export interface ExcelImportResolutions {
+  entities: ExcelEntityResolution[]
+  decisions: ExcelCellDecision[]
+}
+
+export interface ExcelMatchCandidate {
+  id: number
+  label: string
+  reason: string
+  score: number
+}
+
+export interface ExcelEntityIssue {
+  kind: ExcelEntityKind
+  key: string
+  rawText: string
+  occurrences: number
+  cellAddresses: string[]
+  status: 'fuzzy' | 'unknown' | 'ambiguous'
+  candidates: ExcelMatchCandidate[]
+  resolved: boolean
+  resolutionSummary: string | null
+}
+
+export interface ExcelChoiceOption {
+  value: string
+  label: string
+}
+
+export interface ExcelCellDecisionItem {
+  kind: ExcelDecisionKind
+  key: string
+  title: string
+  detail: string
+  cellAddresses: string[]
+  suggestedChoice: string | null
+  options: ExcelChoiceOption[]
+  resolved: boolean
+  chosen: string | null
+}
+
+export interface ExcelMergeMismatch {
+  cellAddress: string
+  coursesMerge: string
+  staffMerge: string
+  detail: string
+}
+
+export interface ExcelSkippedCell {
+  cellAddress: string
+  roomCode: string
+  rawCourse: string
+  rawStaff: string
+  reason: string
+}
+
+export interface ExcelPreviewSession {
+  key: string
+  cellAddress: string
+  day: TeachingDay
+  startPeriod: number
+  periodCount: number
+  isOnline: boolean
+  roomLabel: string | null
+  courseCode: string
+  courseName: string
+  type: SessionType | null
+  groups: string[]
+  staff: string[]
+  staffTba: boolean
+  wholeLevel: boolean
+  willImport: boolean
+  skipReason: string | null
+  issues: SchedulingIssue[]
+}
+
+export interface ExcelPreviewTotals {
+  cellsRead: number
+  sessionsToCreate: number
+  sessionsSkipped: number
+  withConflicts: number
+  withWarnings: number
+  pendingEntityDecisions: number
+  pendingCellDecisions: number
+  mergeMismatches: number
+  excludedRoomCells: number
+  newRooms: number
+  newStaff: number
+  newCourses: number
+  newGroups: number
+}
+
+export interface ExcelImportPreview {
+  fileName: string
+  termLabel: string
+  coursesSheet: string
+  staffSheet: string
+  termHasExistingSessions: boolean
+  existingSessionCount: number
+  canCommit: boolean
+  totals: ExcelPreviewTotals
+  entityIssues: ExcelEntityIssue[]
+  cellDecisions: ExcelCellDecisionItem[]
+  mergeMismatches: ExcelMergeMismatch[]
+  skippedCells: ExcelSkippedCell[]
+  sessions: ExcelPreviewSession[]
+}
+
+export interface ExcelImportCommitResult {
+  roomsCreated: number
+  staffCreated: number
+  coursesCreated: number
+  groupsCreated: number
+  offeringsCreated: number
+  sessionsCreated: number
+  sessionsSkipped: number
+  warningsCount: number
+}

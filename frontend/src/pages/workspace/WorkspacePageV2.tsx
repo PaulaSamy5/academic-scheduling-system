@@ -25,6 +25,7 @@ import {
   CircleAlert,
   DoorOpen,
   FileDown,
+  FileSpreadsheet,
   FileText,
   GraduationCap,
   Globe,
@@ -69,6 +70,7 @@ import { useTermSelection } from '../../state/TermContext'
 import SessionDetailModal from './SessionDetailModal'
 import CardDetailsPanel from './CardDetailsPanel'
 import { AddGroupButton, AddGroupPopover, useAddGroup } from './AddGroupControl'
+import ExcelTimetableImportDialog from './ExcelTimetableImportDialog'
 import AvailabilityBadge from '../../components/AvailabilityBadge'
 import TimetableGridV2 from './TimetableGridV2'
 import { UnscheduledCard, type UnscheduledItem } from './UnscheduledCard'
@@ -253,6 +255,7 @@ export default function WorkspacePageV2() {
   const sessions = timetable.data?.sessions ?? []
   const { data: lectureSplits = [] } = useLectureSplits(termId)
   const [splitOpen, setSplitOpen] = useState<{ offeringId: number | null } | null>(null)
+  const [excelImportOpen, setExcelImportOpen] = useState(false)
 
   // ── Program / Level / Group selection ────────────────────────────────────
   // Program tabs come first: the tab picks the program, then Level, then (Level 3-4: Department →) Group, all inside it.
@@ -756,6 +759,16 @@ export default function WorkspacePageV2() {
           <div className="tt-topbar-actions" aria-label="Timetable actions">
             <button
               type="button"
+              id="tt-import-excel"
+              className="tt-action"
+              aria-label="Import timetable from Excel"
+              onClick={() => setExcelImportOpen(true)}
+              title="Import a 2-sheet Excel (.xlsx) timetable into this term"
+            >
+              <FileSpreadsheet size={14} /> <span>Import Excel</span>
+            </button>
+            <button
+              type="button"
               id="tt-export-pdf"
               className="tt-action"
               aria-label="Export timetable as PDF"
@@ -1193,6 +1206,10 @@ export default function WorkspacePageV2() {
             </button>
           </div>
         </Modal>
+      )}
+
+      {excelImportOpen && (
+        <ExcelTimetableImportDialog term={term} onClose={() => setExcelImportOpen(false)} />
       )}
     </div>
   )

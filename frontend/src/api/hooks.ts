@@ -22,6 +22,10 @@ import type {
   ImportCommitResult,
   ImportPreview,
   ImportResolution,
+  ExcelInspectResult,
+  ExcelImportPreview,
+  ExcelImportCommitResult,
+  ExcelImportResolutions,
   ReusePreview,
   SaveLectureSplitRequest,
   BatchInput,
@@ -176,6 +180,24 @@ export const timetableImportApi = {
     }),
   commit: (termId: number, file: File, resolutions: ImportResolution[]) =>
     api.postForm<ImportCommitResult>(`/api/terms/${termId}/timetable-import/commit`, file, {
+      resolutions: JSON.stringify(resolutions),
+    }),
+}
+
+/** Excel timetable import (2 sheets: courses + staff, merged cells = duration). */
+export const excelTimetableImportApi = {
+  inspect: (termId: number, file: File) =>
+    api.postForm<ExcelInspectResult>(`/api/terms/${termId}/excel-timetable-import/inspect`, file),
+  preview: (termId: number, file: File, coursesSheet: string, staffSheet: string, resolutions: ExcelImportResolutions) =>
+    api.postForm<ExcelImportPreview>(`/api/terms/${termId}/excel-timetable-import/preview`, file, {
+      coursesSheet,
+      staffSheet,
+      resolutions: JSON.stringify(resolutions),
+    }),
+  commit: (termId: number, file: File, coursesSheet: string, staffSheet: string, resolutions: ExcelImportResolutions) =>
+    api.postForm<ExcelImportCommitResult>(`/api/terms/${termId}/excel-timetable-import/commit`, file, {
+      coursesSheet,
+      staffSheet,
       resolutions: JSON.stringify(resolutions),
     }),
 }
