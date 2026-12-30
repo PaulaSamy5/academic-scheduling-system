@@ -1,37 +1,60 @@
-import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom'
-import { useEffect } from 'react'
-import { BookOpen, CalendarDays, DoorOpen, FileImage, Network, School, Sparkles, UserCog, Users } from 'lucide-react'
+import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { BookOpen, CalendarCog, CalendarDays, DoorOpen, FileImage, Network, School, Sparkles, UserCog, Users } from 'lucide-react'
 import { useTermSelection } from './state/TermContext'
-import { useAuth } from './state/AuthContext'
+import { isPickerDismissed, setPickerDismissed, useAuth } from './state/AuthContext'
 import AccountMenu from './components/AccountMenu'
 import UsersPage from './pages/UsersPage'
 import BrandingPage from './pages/BrandingPage'
 import AgentPage from './pages/planner/AgentPage'
 import WorkspacePageV2 from './pages/workspace/WorkspacePageV2'
+import TermPickerScreen, { TERM_META, TermPickerModal } from './pages/workspace/TermPickerScreen'
 import StructurePage from './pages/StructurePage'
 import CoursesPage from './pages/CoursesPage'
 import StaffPage from './pages/StaffPage'
 import RoomsPage from './pages/RoomsPage'
 
 function TermPicker() {
-  const { years, year, term, selectYear, selectTerm } = useTermSelection()
+  const { years, year, term, selectYearTerm } = useTermSelection()
+  const [modalOpen, setModalOpen] = useState(false)
+
   if (years.length === 0) {
     return <p className="nav-hint">No academic year yet. Create one under Academic structure.</p>
   }
 
+  const TermIcon = term ? TERM_META[term.type].icon : null
+
   return (
-    <div className="term-picker">
-      <label htmlFor="year-select">Academic year</label>
-      <select id="year-select" className="select" value={year?.id} onChange={(e) => selectYear(Number(e.target.value))}>
-        {years.map((y) => <option key={y.id} value={y.id}>{y.label}</option>)}
-      </select>
-      <label htmlFor="term-select">Term</label>
-      {year && year.terms.length > 0 ? (
-        <select id="term-select" className="select" value={term?.id} onChange={(e) => selectTerm(Number(e.target.value))}>
-          {year.terms.map((t) => <option key={t.id} value={t.id}>{t.type}</option>)}
-        </select>
-      ) : (
-        <span className="faint">No terms yet for this year.</span>
+    <div className="tp-sidebar-card" aria-label="Selected academic year and term">
+      <div className="tp-sidebar-meta">
+        <span className="tp-sidebar-eyebrow">Active term</span>
+        <div className="tp-sidebar-row">
+          <span className="tp-sidebar-year">{year?.label ?? '—'}</span>
+          {term && TermIcon && (
+            <span className="tp-sidebar-term">
+              <TermIcon size={11} aria-hidden="true" />
+              {term.type}
+            </span>
+          )}
+        </div>
+      </div>
+      <button
+        type="button"
+        id="sidebar-change-term-btn"
+        className="btn btn-sm"
+        style={{ justifyContent: 'center' }}
+        onClick={() => setModalOpen(true)}
+      >
+        <CalendarCog size={13} aria-hidden="true" /> Change year / term
+      </button>
+      {modalOpen && (
+        <TermPickerModal
+          years={years}
+          currentYear={year}
+          currentTerm={term}
+          onApply={(yearId, termId) => selectYearTerm(yearId, termId)}
+          onClose={() => setModalOpen(false)}
+        />
       )}
     </div>
   )
@@ -87,6 +110,28 @@ function ScrollRestorer() {
 
 export default function App() {
   const { user } = useAuth()
+  const navigate = useNavigate()
+  const { years, year, term, isLoading, selectYear, selectTerm } = useTermSelection()
+  const [pickerOpen, setPickerOpen] = useState(() => !isPickerDismissed())
+
+  if (pickerOpen) {
+    return (
+      <TermPickerScreen
+        years={years}
+        year={year}
+        term={term}
+        isLoading={isLoading}
+        onSelectYear={selectYear}
+        onSelectTerm={selectTerm}
+        onOpen={() => {
+          setPickerDismissed(true)
+          setPickerOpen(false)
+          navigate('/timetable')
+        }}
+      />
+    )
+  }
+
   return (
     <div className="shell">
       <aside className="sidebar">

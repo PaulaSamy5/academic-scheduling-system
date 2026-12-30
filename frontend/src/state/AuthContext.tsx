@@ -11,6 +11,24 @@ interface AuthContextValue {
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
+const PICKER_DISMISSED_KEY = 'tt.pickerDismissed'
+
+export function isPickerDismissed(): boolean {
+  try {
+    return sessionStorage.getItem(PICKER_DISMISSED_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+export function setPickerDismissed(dismissed: boolean): void {
+  try {
+    if (dismissed) sessionStorage.setItem(PICKER_DISMISSED_KEY, '1')
+    else sessionStorage.removeItem(PICKER_DISMISSED_KEY)
+  } catch {
+    // ignore storage errors (private mode)
+  }
+}
 
 type Status = { kind: 'loading' } | { kind: 'anonymous' } | { kind: 'unreachable'; message: string } | { kind: 'signedIn'; user: AppUser }
 
@@ -36,13 +54,14 @@ export function AuthGate({ children, signIn }: { children: ReactNode; signIn: (o
 
   // Any request answered with 401 means the session is over: forget everything that was loaded and ask for a sign-in.
   useEffect(() => {
-    const onExpired = () => { client.clear(); setStatus({ kind: 'anonymous' }) }
+    const onExpired = () => { setPickerDismissed(false); client.clear(); setStatus({ kind: 'anonymous' }) }
     window.addEventListener(AUTH_EXPIRED_EVENT, onExpired)
     return () => window.removeEventListener(AUTH_EXPIRED_EVENT, onExpired)
   }, [client])
 
   const signOut = useCallback(async () => {
     try { await api.post('/api/auth/logout') } finally {
+      setPickerDismissed(false)
       client.clear()
       setStatus({ kind: 'anonymous' })
     }
@@ -59,7 +78,7 @@ export function AuthGate({ children, signIn }: { children: ReactNode; signIn: (o
       </div>
     )
   }
-  if (status.kind === 'anonymous' || !value) return <>{signIn((user) => setStatus({ kind: 'signedIn', user }))}</>
+  if (status.kind === 'anonymous' || !value) return <>{signIn((user) => { setPickerDismissed(false); setStatus({ kind: 'signedIn', user }) })}</>
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
 
