@@ -4,13 +4,11 @@ import {
   AlertTriangle,
   Check,
   CheckCircle2,
+  ChevronDown,
   FileSpreadsheet,
   Info,
-  Link2,
   LoaderCircle,
-  Plus,
   Sparkles,
-  UserX,
   XCircle,
 } from 'lucide-react'
 import { excelTimetableImportApi, keys, useCourses, useGroups, usePrograms, useRooms, useStaff } from '../../api/hooks'
@@ -38,16 +36,25 @@ import {
 } from '../../api/types'
 import { ErrorNotice, Field, Modal, Segmented } from '../../components/ui'
 import { useToast } from '../../components/toast'
+import SearchableSelect, { MultiSearchableSelect, type SearchableOption } from './SearchableSelect'
 import './excel-import.css'
 
 type Step = 'upload' | 'resolve' | 'preview' | 'done'
-type ResolveTab = 'entities' | 'decisions' | 'merges' | 'skipped'
+
+const KIND_ORDER: ExcelEntityKind[] = ['staff', 'room', 'course', 'group']
 
 const KIND_LABEL: Record<ExcelEntityKind, string> = {
   room: 'Room',
   staff: 'Staff',
   course: 'Course',
   group: 'Group',
+}
+
+const KIND_PLURAL: Record<ExcelEntityKind, string> = {
+  staff: 'Staff',
+  room: 'Rooms',
+  course: 'Courses',
+  group: 'Groups',
 }
 
 const DECISION_LABEL: Record<ExcelDecisionKind, string> = {
@@ -63,6 +70,35 @@ function entityKey(r: { kind: ExcelEntityKind; key: string }) {
 
 function decisionKey(d: { kind: ExcelDecisionKind; key: string }) {
   return `${d.kind}:${d.key}`
+}
+
+/**
+ * Returns the single suggested match for an unresolved entity, or null when ambiguous / manual choice is needed.
+ * - Staff: ONLY when exactly ONE candidate matches (never picks between 2+ people, e.g. two "Omar").
+ * - Courses/Rooms: 1 candidate, or top candidate clearly leads (>= 90% and >= 5% ahead).
+ */
+function pickSingleSuggestion(issue: ExcelEntityIssue) {
+  if (issue.resolved || issue.requiresGroupScope || issue.status === 'ambiguous' || issue.candidates.length === 0) return null
+  if (issue.kind === 'staff') {
+    return issue.candidates.length === 1 ? issue.candidates[0] : null
+  }
+  if (issue.candidates.length === 1) return issue.candidates[0]
+  const [first, second] = issue.candidates
+  if (first.score >= 0.9 && first.score - second.score >= 0.05) return first
+  return null
+}
+
+function encodeScope(s: { programId: number; level: number; sectionId: number | null }) {
+  return `scope:${s.programId}:${s.level}:${s.sectionId ?? 'none'}`
+}
+
+function decodeScope(val: string) {
+  const parts = val.split(':')
+  return {
+    programId: Number(parts[1]),
+    level: Number(parts[2]),
+    sectionId: parts[3] === 'none' ? null : Number(parts[3]),
+  }
 }
 
 export default function ExcelTimetableImportDialog({
@@ -83,7 +119,7 @@ export default function ExcelTimetableImportDialog({
   const { data: groups = [] } = useGroups(term.academicYearId, term.id)
 
   const [step, setStep] = useState<Step>('upload')
-  const [resolveTab, setResolveTab] = useState<ResolveTab>('entities')
+  const [ruleFilter, setRuleFilter] = useState<'all' | ExcelDecisionKind>('all')
   const [dragOver, setDragOver] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
@@ -99,7 +135,17 @@ export default function ExcelTimetableImportDialog({
   const [commitResult, setCommitResult] = useState<ExcelImportCommitResult | null>(null)
 
   const [addModal, setAddModal] = useState<ExcelEntityIssue | null>(null)
+  const [expandedDetails, setExpandedDetails] = useState<Set<string>>(() => new Set())
   const [sessionFilter, setSessionFilter] = useState<'all' | 'conflicts' | 'warnings' | 'skipped'>('all')
+
+  const toggleDetail = (id: string) => {
+    setExpandedDetails((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
 
   const buildResolutions = (
     eMap: Map<string, ExcelEntityResolution> = entityMap,
@@ -144,9 +190,7 @@ export default function ExcelTimetableImportDialog({
       const p = await excelTimetableImportApi.preview(term.id, file, coursesSheet, staffSheet, buildResolutions(eMap, dMap))
       setPreview(p)
       if (goToResolve) {
-        setStep('resolve')
-        if (p.totals.pendingEntityDecisions > 0) setResolveTab('entities')
-        else if (p.totals.pendingCellDecisions > 0) setResolveTab('decisions')
+        if (p.totals.pendingEntityDecisions > 0 || p.totals.pendingCellDecisions > 0) setStep('resolve')
         else setStep('preview')
       }
     } catch (e) {
@@ -163,34 +207,24 @@ export default function ExcelTimetableImportDialog({
     void refreshPreview(next, decisionMap)
   }
 
+  function applyBulkEntitySuggestions() {
+    if (!preview) return
+    const next = new Map(entityMap)
+    let applied = 0
+    for (const issue of preview.entityIssues) {
+      const best = pickSingleSuggestion(issue)
+      if (!best) continue
+      next.set(entityKey(issue), { kind: issue.kind, key: issue.key, action: 'link', existingId: best.id })
+      applied++
+    }
+    if (applied === 0) return
+    setEntityMap(next)
+    void refreshPreview(next, decisionMap)
+  }
+
   function applyDecision(dec: ExcelCellDecision) {
     const next = new Map(decisionMap)
     next.set(decisionKey(dec), dec)
-    setDecisionMap(next)
-    void refreshPreview(entityMap, next)
-  }
-
-  function applyBulkSuggested(kind?: ExcelDecisionKind) {
-    if (!preview) return
-    const next = new Map(decisionMap)
-    for (const d of preview.cellDecisions) {
-      if (kind && d.kind !== kind) continue
-      if (d.suggestedChoice) {
-        next.set(decisionKey(d), { kind: d.kind, key: d.key, choice: d.suggestedChoice })
-      }
-    }
-    setDecisionMap(next)
-    void refreshPreview(entityMap, next)
-  }
-
-  function applyBulkDecision(kind: ExcelDecisionKind, choice: string) {
-    if (!preview) return
-    const next = new Map(decisionMap)
-    for (const d of preview.cellDecisions) {
-      if (d.kind === kind) {
-        next.set(decisionKey(d), { kind: d.kind, key: d.key, choice })
-      }
-    }
     setDecisionMap(next)
     void refreshPreview(entityMap, next)
   }
@@ -228,15 +262,332 @@ export default function ExcelTimetableImportDialog({
     }
   }
 
-  const decisionGroups = useMemo(() => {
-    const map = new Map<ExcelDecisionKind, ExcelCellDecisionItem[]>()
-    for (const d of preview?.cellDecisions ?? []) {
-      const arr = map.get(d.kind) ?? []
-      arr.push(d)
-      map.set(d.kind, arr)
+  const entitySuggestionStats = useMemo(() => {
+    const issues = (preview?.entityIssues ?? []).filter((i) => !i.resolved)
+    let single = 0
+    let ambiguous = 0
+    let noMatch = 0
+    for (const i of issues) {
+      if (pickSingleSuggestion(i)) single++
+      else if (i.candidates.length > 0 || (i.scopeOptions && i.scopeOptions.length > 0)) ambiguous++
+      else noMatch++
+    }
+    return { single, ambiguous, noMatch }
+  }, [preview])
+
+  const pendingEntitiesByKind = useMemo(() => {
+    const map = new Map<ExcelEntityKind, ExcelEntityIssue[]>()
+    for (const k of KIND_ORDER) map.set(k, [])
+    for (const i of preview?.entityIssues ?? []) {
+      if (!i.resolved) map.get(i.kind)?.push(i)
+    }
+    // Sort items with suggestions first (single -> ambiguous/multiple -> no suggestion)
+    const rank = (i: ExcelEntityIssue) => {
+      if (pickSingleSuggestion(i)) return 0
+      if (i.candidates.length > 0 || (i.scopeOptions && i.scopeOptions.length > 0)) return 1
+      return 2
+    }
+    for (const k of KIND_ORDER) {
+      map.get(k)?.sort((a, b) => rank(a) - rank(b) || a.rawText.localeCompare(b.rawText))
     }
     return map
   }, [preview])
+
+  const groupsToCreate = preview?.groupsToCreate ?? []
+
+  const sharedCourses = useMemo(
+    () => (preview?.entityIssues ?? []).filter((i) => i.requiresGroupScope && i.isSharedDefault),
+    [preview],
+  )
+
+  const resolvedEntities = useMemo(
+    () => (preview?.entityIssues ?? []).filter((i) => i.resolved && !(i.requiresGroupScope && i.isSharedDefault)),
+    [preview],
+  )
+
+  const allCellRules = preview?.cellDecisions ?? []
+
+  const cellRuleCounts = useMemo(() => {
+    const counts = new Map<ExcelDecisionKind, number>()
+    for (const d of allCellRules) counts.set(d.kind, (counts.get(d.kind) ?? 0) + 1)
+    return counts
+  }, [allCellRules])
+
+  const filteredCellRules = useMemo(() => {
+    const rank = (k: ExcelDecisionKind) => (k === 'linePair' ? 0 : k === 'adjacentMerge' ? 1 : k === 'noGroup' ? 2 : 3)
+    const list = ruleFilter === 'all' ? allCellRules : allCellRules.filter((d) => d.kind === ruleFilter)
+    return [...list].sort((a, b) => Number(a.resolved) - Number(b.resolved) || rank(a.kind) - rank(b.kind))
+  }, [allCellRules, ruleFilter])
+
+  const autoMatchedList = preview?.autoMatched ?? []
+
+  const renderEntityRow = (issue: ExcelEntityIssue) => {
+    const eKey = entityKey(issue)
+    const isExpanded = expandedDetails.has(eKey)
+    const current = entityMap.get(eKey)
+
+    if (issue.requiresGroupScope) {
+      const candidateScopes = issue.scopeOptions ?? []
+      const candidateKeys = new Set(candidateScopes.map(encodeScope))
+      const allScopes = (preview?.groupScopeOptions ?? []).filter((s) => !candidateKeys.has(encodeScope(s)))
+      const scopeLabelByKey = new Map<string, string>()
+      for (const s of [...candidateScopes, ...allScopes]) scopeLabelByKey.set(encodeScope(s), s.label)
+
+      const scopeOptions: SearchableOption[] = [
+        ...candidateScopes.map((s) => ({ value: encodeScope(s), label: s.label, group: 'Course scopes' })),
+        ...allScopes.map((s) => ({ value: encodeScope(s), label: s.label, group: 'Other programs / levels / departments' })),
+      ]
+
+      const selectedValues = issue.selectedScopes && issue.selectedScopes.length > 0
+        ? issue.selectedScopes.map(encodeScope)
+        : current?.action === 'scope' && current.groupScopes && current.groupScopes.length > 0
+          ? current.groupScopes.map(encodeScope)
+          : current?.action === 'scope' && current.groupScope
+            ? [encodeScope(current.groupScope)]
+            : []
+
+      const selectedLabels = selectedValues
+        .map((v) => scopeLabelByKey.get(v) ?? v)
+
+      return (
+        <div key={eKey} className={issue.isSharedDefault ? 'exi-shared-wrap' : `exi-row-wrap ${issue.resolved ? 'is-resolved' : ''}`}>
+          <div className="exi-shared-head">
+            <div style={{ minWidth: 0 }}>
+              <div className="exi-shared-title">
+                {issue.rawText}
+              </div>
+              {selectedLabels.length > 0 && (
+                <div className="exi-scope-chips" style={{ marginTop: 6 }}>
+                  {selectedLabels.map((lbl, idx) => (
+                    <span key={`${selectedValues[idx]}-${idx}`} className="exi-scope-chip">{lbl}</span>
+                  ))}
+                </div>
+              )}
+              {!issue.resolved && selectedLabels.length === 0 && (
+                <div className="exi-row-sub" style={{ whiteSpace: 'normal', marginTop: 4 }}>
+                  No saved audience found — pick one or more scopes for this course.
+                </div>
+              )}
+            </div>
+            <MultiSearchableSelect
+              values={selectedValues}
+              placeholder="Choose scopes…"
+              searchPlaceholder="Search program, level or department…"
+              options={scopeOptions}
+              disabled={busy}
+              ariaLabel={`Select scopes for ${issue.rawText}`}
+              onChange={(nextVals) => {
+                applyEntityResolution({
+                  kind: 'group',
+                  key: issue.key,
+                  action: 'scope',
+                  groupScopes: nextVals.map(decodeScope),
+                })
+              }}
+            />
+            <button
+              type="button"
+              className="btn btn-sm exi-details-btn"
+              aria-expanded={isExpanded}
+              onClick={() => toggleDetail(eKey)}
+            >
+              Details
+            </button>
+          </div>
+          {isExpanded && (
+            <div className="exi-row-details">
+              <div>
+                {issue.isSharedDefault
+                  ? 'Shared course: all scopes are selected by default and do not block Confirm. Uncheck any scope that does not apply. Each shared lecture creates one session with all selected audiences.'
+                  : 'Scope needed once for this course so its groups can be reused or created automatically on Confirm.'}
+              </div>
+              <div className="exi-cells">Cells: {issue.cellAddresses.join(', ')}</div>
+              <div style={{ marginTop: 2 }}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={busy}
+                  onClick={() => applyEntityResolution({ kind: 'group', key: issue.key, action: 'skip' })}
+                >
+                  Omit groups for this course
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )
+    }
+
+    const existing = existingOptionsFor(issue.kind)
+    const suggestedIds = new Set(issue.candidates.map((c) => c.id))
+    const otherExisting = existing.filter((o) => !suggestedIds.has(o.id))
+    const singleSuggestion = pickSingleSuggestion(issue)
+    const hasExplicitValue = !!(current?.action === 'link' && current.existingId) || current?.action === 'tba' || current?.action === 'skip'
+    const currentValue = current?.action === 'link' && current.existingId
+      ? `link:${current.existingId}`
+      : current?.action === 'tba'
+        ? '__tba__'
+        : current?.action === 'skip'
+          ? '__skip__'
+          : singleSuggestion
+            ? `link:${singleSuggestion.id}`
+            : ''
+    const isPreselectedSuggestion = !hasExplicitValue && !!singleSuggestion
+    const isMultiStaff = issue.kind === 'staff' && issue.candidates.length >= 2
+
+    const dropdownOptions: SearchableOption[] = [
+      ...issue.candidates.map((c) => ({
+        value: `link:${c.id}`,
+        label: c.label,
+        hint: `${c.reason} · ${Math.round(c.score * 100)}%`,
+        group: 'Suggested matches',
+      })),
+      ...otherExisting.map((o) => ({
+        value: `link:${o.id}`,
+        label: o.label,
+        group: `All existing ${KIND_PLURAL[issue.kind].toLowerCase()}`,
+      })),
+      { value: '__add__', label: `+ Add new ${KIND_LABEL[issue.kind].toLowerCase()}…`, group: 'Other' },
+      issue.kind === 'staff'
+        ? { value: '__tba__', label: 'Leave Staff TBA', group: 'Other' }
+        : { value: '__skip__', label: 'Skip', group: 'Other' },
+    ]
+
+    return (
+      <div key={eKey} className={`exi-row-wrap ${issue.resolved ? 'is-resolved' : ''}`}>
+        <div className="exi-row">
+          <div className="exi-row-label-col">
+            <div className="exi-row-label" title={issue.rawText}>
+              <span>{issue.rawText}</span>
+              {issue.occurrences > 1 && <span className="faint small">×{issue.occurrences}</span>}
+              {issue.resolved && (
+                <span className="badge badge-ok" style={{ fontSize: 11 }}>
+                  <Check size={10} /> {issue.resolutionSummary ?? 'Done'}
+                </span>
+              )}
+            </div>
+            {isMultiStaff && !issue.resolved && (
+              <div className="exi-row-sub" title={issue.candidates.map((c) => c.label).join(', ')}>
+                {issue.candidates.length} matches: {issue.candidates.map((c) => c.label).join(', ')}
+              </div>
+            )}
+          </div>
+          <span className="exi-row-arrow" aria-hidden="true">→</span>
+          <SearchableSelect
+            value={currentValue}
+            placeholder={
+              issue.candidates.length > 1
+                ? `Choose among ${issue.candidates.length} matches…`
+                : `Choose match or action for ${KIND_LABEL[issue.kind].toLowerCase()}…`
+            }
+            searchPlaceholder={`Search ${KIND_PLURAL[issue.kind].toLowerCase()}…`}
+            options={dropdownOptions}
+            disabled={busy}
+            isSuggestion={isPreselectedSuggestion}
+            ariaLabel={`Choose match for ${issue.rawText}`}
+            onChange={(v) => {
+              if (v === '__add__') {
+                setAddModal(issue)
+                return
+              }
+              if (v === '__tba__') {
+                applyEntityResolution({ kind: 'staff', key: issue.key, action: 'tba' })
+                return
+              }
+              if (v === '__skip__') {
+                applyEntityResolution({ kind: issue.kind, key: issue.key, action: 'skip' })
+                return
+              }
+              if (v.startsWith('link:')) {
+                applyEntityResolution({ kind: issue.kind, key: issue.key, action: 'link', existingId: Number(v.slice(5)) })
+              }
+            }}
+          />
+          {isPreselectedSuggestion && singleSuggestion ? (
+            <button
+              type="button"
+              className="btn btn-sm btn-primary exi-confirm-btn"
+              disabled={busy}
+              title={`Confirm link to ${singleSuggestion.label}`}
+              onClick={() => applyEntityResolution({ kind: issue.kind, key: issue.key, action: 'link', existingId: singleSuggestion.id })}
+            >
+              <Check size={12} /> Confirm
+            </button>
+          ) : (
+            <span />
+          )}
+          <button
+            type="button"
+            className="btn btn-sm exi-details-btn"
+            aria-expanded={isExpanded}
+            onClick={() => toggleDetail(eKey)}
+          >
+            Details
+          </button>
+        </div>
+        {isExpanded && (
+          <div className="exi-row-details">
+            <div>Status: <strong>{issue.status}</strong> · Seen {issue.occurrences} time(s)</div>
+            <div className="exi-cells">Cells: {issue.cellAddresses.join(', ')}</div>
+            {issue.candidates.length > 0 && (
+              <div>
+                Matches:{' '}
+                {issue.candidates.map((c) => `${c.label} [${c.reason} · ${Math.round(c.score * 100)}%]`).join(' | ')}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  const renderDecisionRow = (d: ExcelCellDecisionItem) => {
+    const dKey = decisionKey(d)
+    const isExpanded = expandedDetails.has(dKey)
+    const decisionOptions: SearchableOption[] = d.options.map((opt) => ({
+      value: opt.value,
+      label: opt.label,
+      hint: d.suggestedChoice === opt.value ? 'Suggested' : undefined,
+    }))
+    return (
+      <div key={dKey} className={`exi-row-wrap ${d.resolved ? 'is-resolved' : ''}`}>
+        <div className="exi-row">
+          <div className="exi-row-label" title={d.title}>
+            <span className="badge" style={{ fontSize: 10.5 }}>{DECISION_LABEL[d.kind]}</span>
+            <span>{d.title}</span>
+          </div>
+          <span className="exi-row-arrow" aria-hidden="true">→</span>
+          <SearchableSelect
+            value={d.chosen ?? ''}
+            placeholder="Choose option…"
+            searchPlaceholder="Search options…"
+            options={decisionOptions}
+            disabled={busy}
+            ariaLabel={`Choose option for ${d.title}`}
+            onChange={(v) => {
+              if (!v) return
+              applyDecision({ kind: d.kind, key: d.key, choice: v })
+            }}
+          />
+          <span />
+          <button
+            type="button"
+            className="btn btn-sm exi-details-btn"
+            aria-expanded={isExpanded}
+            onClick={() => toggleDetail(dKey)}
+          >
+            Details
+          </button>
+        </div>
+        {isExpanded && (
+          <div className="exi-row-details">
+            <div>{d.detail}</div>
+            <div className="exi-cells">Cells: {d.cellAddresses.join(', ')}</div>
+          </div>
+        )}
+      </div>
+    )
+  }
 
   const filteredSessions = useMemo(() => {
     const list = preview?.sessions ?? []
@@ -375,191 +726,187 @@ export default function ExcelTimetableImportDialog({
           </div>
         )}
 
-        {/* ── STEP 2: Resolve entities & cell rules ── */}
+        {/* ── STEP 2: Single clean review page ── */}
         {step === 'resolve' && preview && (
           <div>
-            <div className="exi-tabs" role="tablist">
-              <button type="button" role="tab" aria-selected={resolveTab === 'entities'} className={`exi-tab ${resolveTab === 'entities' ? 'on' : ''}`} onClick={() => setResolveTab('entities')}>
-                Entities <span className="exi-tab-count">{preview.totals.pendingEntityDecisions}/{preview.entityIssues.length}</span>
-              </button>
-              <button type="button" role="tab" aria-selected={resolveTab === 'decisions'} className={`exi-tab ${resolveTab === 'decisions' ? 'on' : ''}`} onClick={() => setResolveTab('decisions')}>
-                Cell decisions <span className="exi-tab-count">{preview.totals.pendingCellDecisions}/{preview.cellDecisions.length}</span>
-              </button>
-              <button type="button" role="tab" aria-selected={resolveTab === 'merges'} className={`exi-tab ${resolveTab === 'merges' ? 'on' : ''}`} onClick={() => setResolveTab('merges')}>
-                Merge mismatches <span className="exi-tab-count">{preview.mergeMismatches.length}</span>
-              </button>
-              <button type="button" role="tab" aria-selected={resolveTab === 'skipped'} className={`exi-tab ${resolveTab === 'skipped' ? 'on' : ''}`} onClick={() => setResolveTab('skipped')}>
-                Skipped / excluded <span className="exi-tab-count">{preview.skippedCells.length}</span>
-              </button>
+            <div className="exi-bulk-bar">
+              <div className="row-wrap" style={{ gap: 8, alignItems: 'center' }}>
+                <strong>{preview.totals.pendingEntityDecisions + preview.totals.pendingCellDecisions} remaining</strong>
+                {resolvedEntities.length > 0 && (
+                  <span className="faint small">· {resolvedEntities.length} resolved</span>
+                )}
+                {sharedCourses.length > 0 && (
+                  <span className="faint small">· {sharedCourses.length} shared</span>
+                )}
+                {autoMatchedList.length > 0 && (
+                  <span className="faint small">· {autoMatchedList.length} auto-matched</span>
+                )}
+                {groupsToCreate.length > 0 && (
+                  <span className="faint small">· {groupsToCreate.length} group(s) to auto-create</span>
+                )}
+              </div>
+              {entitySuggestionStats.single > 0 && (
+                <button
+                  type="button"
+                  id="exi-accept-all-entities"
+                  className="btn btn-sm btn-primary"
+                  disabled={busy}
+                  onClick={applyBulkEntitySuggestions}
+                >
+                  <Sparkles size={12} /> Accept all single suggestions ({entitySuggestionStats.single})
+                </button>
+              )}
             </div>
 
-            {resolveTab === 'entities' && (
-              <div className="exi-list">
-                {preview.entityIssues.length === 0 ? (
-                  <p className="muted">All rooms, staff, courses and groups matched existing records exactly.</p>
-                ) : preview.entityIssues.map((issue) => (
-                  <div key={entityKey(issue)} className={`exi-card ${issue.resolved ? 'is-resolved' : ''}`}>
-                    <div className="exi-card-head">
-                      <div className="exi-card-title">
-                        <span className="badge">{KIND_LABEL[issue.kind]}</span>
-                        <span>{issue.rawText}</span>
-                        <span className="badge">{issue.status}</span>
-                        <span className="faint small">×{issue.occurrences}</span>
-                      </div>
-                      {issue.resolved && (
-                        <span className="badge badge-ok"><Check size={11} /> {issue.resolutionSummary ?? 'Resolved'}</span>
-                      )}
-                    </div>
-                    <div className="exi-cells">Cells: {issue.cellAddresses.slice(0, 8).join(', ')}{issue.cellAddresses.length > 8 ? ` (+${issue.cellAddresses.length - 8} more)` : ''}</div>
-
-                    {issue.candidates.length > 0 && (
-                      <div className="exi-actions">
-                        <span className="faint small">Suggested:</span>
-                        {issue.candidates.map((c) => (
-                          <button
-                            key={c.id}
-                            type="button"
-                            className="btn btn-sm"
-                            title={`${c.reason} (${Math.round(c.score * 100)}%)`}
-                            onClick={() => applyEntityResolution({ kind: issue.kind, key: issue.key, action: 'link', existingId: c.id })}
-                          >
-                            <Link2 size={12} /> {c.label}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-
-                    <div className="exi-actions">
-                      <select
-                        className="select"
-                        style={{ maxWidth: 280, height: 30, fontSize: 12.5 }}
-                        defaultValue=""
-                        onChange={(e) => {
-                          if (!e.target.value) return
-                          applyEntityResolution({ kind: issue.kind, key: issue.key, action: 'link', existingId: Number(e.target.value) })
-                        }}
-                      >
-                        <option value="">Link to existing {KIND_LABEL[issue.kind].toLowerCase()}…</option>
-                        {existingOptionsFor(issue.kind).map((o) => (
-                          <option key={o.id} value={o.id}>{o.label}</option>
-                        ))}
-                      </select>
-
-                      <button type="button" className="btn btn-sm btn-primary" onClick={() => setAddModal(issue)}>
-                        <Plus size={12} /> Add new
-                      </button>
-
-                      {issue.kind === 'staff' ? (
-                        <button type="button" className="btn btn-sm" onClick={() => applyEntityResolution({ kind: 'staff', key: issue.key, action: 'tba' })}>
-                          <UserX size={12} /> Leave Staff TBA
-                        </button>
-                      ) : (
-                        <button type="button" className="btn btn-sm" onClick={() => applyEntityResolution({ kind: issue.kind, key: issue.key, action: 'skip' })}>
-                          Skip
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {resolveTab === 'decisions' && (
-              <div>
-                {preview.cellDecisions.length > 0 && (
-                  <div className="exi-bulk-bar">
-                    <span>Confirm suggested rules in bulk (never applied silently):</span>
-                    <div className="exi-actions">
-                      {decisionGroups.has('sessionType') && (
-                        <button type="button" className="btn btn-sm btn-primary" onClick={() => applyBulkSuggested('sessionType')}>
-                          Accept all suggested types
-                        </button>
-                      )}
-                      {decisionGroups.has('noGroup') && (
-                        <button type="button" className="btn btn-sm" onClick={() => applyBulkDecision('noGroup', 'wholeLevel')}>
-                          Whole level for all missing groups
-                        </button>
-                      )}
-                      {decisionGroups.has('adjacentMerge') && (
-                        <>
-                          <button type="button" className="btn btn-sm" onClick={() => applyBulkDecision('adjacentMerge', 'merge')}>
-                            Merge all adjacent
-                          </button>
-                          <button type="button" className="btn btn-sm" onClick={() => applyBulkDecision('adjacentMerge', 'separate')}>
-                            Keep all separate
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                <div className="exi-list">
-                  {preview.cellDecisions.length === 0 ? (
-                    <p className="muted">No cell decisions needed.</p>
-                  ) : preview.cellDecisions.map((d) => (
-                    <div key={decisionKey(d)} className={`exi-card ${d.resolved ? 'is-resolved' : ''}`}>
-                      <div className="exi-card-head">
-                        <div className="exi-card-title">
-                          <span className="badge">{DECISION_LABEL[d.kind]}</span>
-                          <span>{d.title}</span>
-                        </div>
-                        {d.resolved && <span className="badge badge-ok"><Check size={11} /> {d.chosen}</span>}
-                      </div>
-                      <p className="muted small">{d.detail}</p>
-                      <div className="exi-cells">Cells: {d.cellAddresses.join(', ')}</div>
-                      <div className="exi-actions">
-                        {d.options.map((opt) => (
-                          <button
-                            key={opt.value}
-                            type="button"
-                            className={`btn btn-sm ${d.chosen === opt.value ? 'btn-primary' : ''}`}
-                            onClick={() => applyDecision({ kind: d.kind, key: d.key, choice: opt.value })}
-                          >
-                            {opt.label}{d.suggestedChoice === opt.value ? ' (suggested)' : ''}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
+            <div className="exi-scroll">
+              {preview.totals.pendingEntityDecisions === 0 && preview.totals.pendingCellDecisions === 0 ? (
+                <div className="notice notice-ok">
+                  <CheckCircle2 size={15} />
+                  <span>All items are matched or auto-handled — click Preview import to confirm.</span>
                 </div>
-              </div>
-            )}
+              ) : (
+                KIND_ORDER.map((kind) => {
+                  const items = pendingEntitiesByKind.get(kind) ?? []
+                  if (items.length === 0) return null
+                  return (
+                    <section key={kind} className="exi-group">
+                      <div className="exi-group-head">
+                        <span>{KIND_PLURAL[kind]}</span>
+                        <span>{items.length} left</span>
+                      </div>
+                      {items.map(renderEntityRow)}
+                    </section>
+                  )
+                })
+              )}
 
-            {resolveTab === 'merges' && (
-              <div className="exi-list">
-                {preview.mergeMismatches.length === 0 ? (
-                  <p className="muted">All merged cell ranges match between the two sheets.</p>
-                ) : preview.mergeMismatches.map((m) => (
-                  <div key={m.cellAddress} className="exi-card">
-                    <div className="exi-card-title">
-                      <AlertTriangle size={14} style={{ color: 'var(--warn)' }} />
-                      <span className="mono">{m.cellAddress}</span>
-                    </div>
-                    <p className="muted small">{m.detail}</p>
+              {sharedCourses.length > 0 && (
+                <section className="exi-group">
+                  <div className="exi-group-head">
+                    <span>Shared courses (all scopes selected by default)</span>
+                    <span>{sharedCourses.length} shared · doesn’t block Confirm</span>
                   </div>
-                ))}
-              </div>
-            )}
+                  {sharedCourses.map(renderEntityRow)}
+                </section>
+              )}
 
-            {resolveTab === 'skipped' && (
-              <div className="exi-list">
-                {preview.skippedCells.length === 0 ? (
-                  <p className="muted">No excluded or unreadable cells found.</p>
-                ) : preview.skippedCells.map((sc, i) => (
-                  <div key={`${sc.cellAddress}-${i}`} className="exi-card">
-                    <div className="exi-card-title">
-                      <span className="mono">{sc.cellAddress}</span>
-                      <span className="badge">{sc.roomCode}</span>
-                    </div>
-                    <p className="small">{sc.reason}</p>
-                    {(sc.rawCourse || sc.rawStaff) && (
-                      <p className="faint small">{[sc.rawCourse, sc.rawStaff].filter(Boolean).join(' · ')}</p>
-                    )}
+              {resolvedEntities.length > 0 && (
+                <details className="exi-collapse">
+                  <summary>
+                    <span>Resolved ({resolvedEntities.length})</span>
+                    <ChevronDown size={14} />
+                  </summary>
+                  <div className="exi-collapse-body">
+                    {resolvedEntities.map(renderEntityRow)}
                   </div>
-                ))}
-              </div>
-            )}
+                </details>
+              )}
+
+              {groupsToCreate.length > 0 && (
+                <details className="exi-collapse">
+                  <summary>
+                    <span>Groups to create on Confirm ({groupsToCreate.length})</span>
+                    <ChevronDown size={14} />
+                  </summary>
+                  <div className="exi-collapse-body">
+                    <div className="exi-planned-groups">
+                      {groupsToCreate.map((g) => (
+                        <span key={g.key} className="exi-planned-chip">
+                          <strong>{g.name}</strong>
+                          <span>{g.programName} · {levelLabel(g.level)}{g.departmentName ? ` · ${g.departmentName}` : ''}</span>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                </details>
+              )}
+
+              {allCellRules.length > 0 && (
+                <details className="exi-collapse">
+                  <summary>
+                    <span>Auto-applied cell rules ({allCellRules.length})</span>
+                    <ChevronDown size={14} />
+                  </summary>
+                  <div className="exi-collapse-body">
+                    <div className="exi-filter-chips">
+                      <button
+                        type="button"
+                        className={`exi-chip-btn ${ruleFilter === 'all' ? 'on' : ''}`}
+                        onClick={() => setRuleFilter('all')}
+                      >
+                        All ({allCellRules.length})
+                      </button>
+                      {(['linePair', 'adjacentMerge', 'noGroup', 'sessionType'] as ExcelDecisionKind[]).map((kind) => {
+                        const count = cellRuleCounts.get(kind) ?? 0
+                        if (count === 0) return null
+                        return (
+                          <button
+                            key={kind}
+                            type="button"
+                            className={`exi-chip-btn ${ruleFilter === kind ? 'on' : ''}`}
+                            onClick={() => setRuleFilter(kind)}
+                          >
+                            {DECISION_LABEL[kind]} ({count})
+                          </button>
+                        )
+                      })}
+                    </div>
+                    {filteredCellRules.map(renderDecisionRow)}
+                  </div>
+                </details>
+              )}
+
+              {autoMatchedList.length > 0 && (
+                <details className="exi-collapse">
+                  <summary>
+                    <span>Auto-matched ({autoMatchedList.length})</span>
+                    <ChevronDown size={14} />
+                  </summary>
+                  <div className="exi-collapse-body">
+                    {autoMatchedList.map((a) => (
+                      <div key={`${a.kind}:${a.key}`} className="exi-auto-row">
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                          <span className="badge" style={{ fontSize: 10.5 }}>{KIND_LABEL[a.kind]}</span>
+                          <span style={{ fontWeight: 500 }}>{a.rawText}</span>
+                          <span className="faint">→</span>
+                          <span className="muted">{a.matchedLabel}</span>
+                        </span>
+                        {a.occurrences > 1 && <span className="faint small">×{a.occurrences}</span>}
+                      </div>
+                    ))}
+                  </div>
+                </details>
+              )}
+
+              {(preview.mergeMismatches.length > 0 || preview.skippedCells.length > 0) && (
+                <details className="exi-collapse">
+                  <summary>
+                    <span>Import notes ({preview.mergeMismatches.length + preview.skippedCells.length})</span>
+                    <ChevronDown size={14} />
+                  </summary>
+                  <div className="exi-collapse-body">
+                    {preview.mergeMismatches.map((m) => (
+                      <div key={m.cellAddress} className="exi-auto-row" style={{ alignItems: 'flex-start' }}>
+                        <span className="mono" style={{ color: 'var(--warn)', whiteSpace: 'nowrap' }}>{m.cellAddress}</span>
+                        <span className="muted small" style={{ flex: 1 }}>{m.detail}</span>
+                      </div>
+                    ))}
+                    {preview.skippedCells.map((sc, i) => (
+                      <div key={`${sc.cellAddress}-${i}`} className="exi-auto-row" style={{ alignItems: 'flex-start', flexDirection: 'column', gap: 2 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <span className="mono">{sc.cellAddress}</span>
+                          <span className="badge" style={{ fontSize: 10.5 }}>{sc.roomCode}</span>
+                          <span className="small">{sc.reason}</span>
+                        </div>
+                        {(sc.rawCourse || sc.rawStaff) && (
+                          <span className="faint small">{[sc.rawCourse, sc.rawStaff].filter(Boolean).join(' · ')}</span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </details>
+              )}
+            </div>
           </div>
         )}
 
@@ -592,6 +939,23 @@ export default function ExcelTimetableImportDialog({
               </p>
             )}
 
+            {groupsToCreate.length > 0 && (
+              <div className="exi-bulk-bar" style={{ flexDirection: 'column', alignItems: 'flex-start' }}>
+                <strong>Groups to be created automatically on Confirm ({groupsToCreate.length}):</strong>
+                <div className="exi-planned-groups">
+                  {groupsToCreate.map((g) => (
+                    <span key={g.key} className="exi-planned-chip">
+                      <strong>{g.name}</strong>
+                      <span>
+                        {g.programName} · {levelLabel(g.level)}{g.departmentName ? ` · ${g.departmentName}` : ''}
+                        {g.courses.length > 0 ? ` (${g.courses.join(', ')})` : ''}
+                      </span>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <div className="exi-tabs">
               {(['all', 'conflicts', 'warnings', 'skipped'] as const).map((f) => (
                 <button key={f} type="button" className={`exi-tab ${sessionFilter === f ? 'on' : ''}`} onClick={() => setSessionFilter(f)}>
@@ -620,7 +984,14 @@ export default function ExcelTimetableImportDialog({
                       <td className="mono">{s.cellAddress}</td>
                       <td>{s.day} P{s.startPeriod}{s.periodCount > 1 ? `–P${s.startPeriod + s.periodCount - 1}` : ''}</td>
                       <td>{s.isOnline ? 'Online' : s.roomLabel ?? '—'}</td>
-                      <td><strong>{s.courseCode}</strong><br /><span className="faint">{s.courseName}</span></td>
+                      <td>
+                        <strong>{s.courseCode}</strong>
+                        <br />
+                        <span className="faint">{s.courseName}</span>
+                        {s.audiences && s.audiences.length > 1 && (
+                          <div className="exi-aud-line">Shared: {s.audiences.join(' · ')}</div>
+                        )}
+                      </td>
                       <td>{s.type ?? <span style={{ color: 'var(--warn)' }}>Pending</span>}</td>
                       <td>{s.wholeLevel ? <span className="faint">Whole level</span> : s.groups.length > 0 ? s.groups.join(', ') : '—'}</td>
                       <td>{s.staffTba ? <span className="faint">TBA</span> : s.staff.join(', ')}</td>

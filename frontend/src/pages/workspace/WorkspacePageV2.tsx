@@ -234,6 +234,8 @@ function buildLevelItems(
 
 // ─── Main page ───────────────────────────────────────────────────────────────
 
+const EXCEL_IMPORT_ENABLED = false
+
 export default function WorkspacePageV2() {
   const { term, year } = useTermSelection()
   const termId = term?.id
@@ -761,11 +763,13 @@ export default function WorkspacePageV2() {
               type="button"
               id="tt-import-excel"
               className="tt-action"
-              aria-label="Import timetable from Excel"
-              onClick={() => setExcelImportOpen(true)}
-              title="Import a 2-sheet Excel (.xlsx) timetable into this term"
+              aria-label={EXCEL_IMPORT_ENABLED ? 'Import timetable from Excel' : 'Import timetable from Excel (Coming soon)'}
+              disabled={!EXCEL_IMPORT_ENABLED}
+              onClick={() => { if (EXCEL_IMPORT_ENABLED) setExcelImportOpen(true) }}
+              title={EXCEL_IMPORT_ENABLED ? 'Import a 2-sheet Excel (.xlsx) timetable into this term' : 'Coming soon — Excel timetable import is temporarily disabled'}
             >
               <FileSpreadsheet size={14} /> <span>Import Excel</span>
+              {!EXCEL_IMPORT_ENABLED && <em className="tt-soon-pill">Coming soon</em>}
             </button>
             <button
               type="button"
@@ -1208,7 +1212,7 @@ export default function WorkspacePageV2() {
         </Modal>
       )}
 
-      {excelImportOpen && (
+      {EXCEL_IMPORT_ENABLED && excelImportOpen && (
         <ExcelTimetableImportDialog term={term} onClose={() => setExcelImportOpen(false)} />
       )}
     </div>

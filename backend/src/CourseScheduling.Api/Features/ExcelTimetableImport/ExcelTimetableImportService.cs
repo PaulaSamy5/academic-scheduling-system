@@ -164,7 +164,11 @@ public sealed class ExcelTimetableImportService(SchedulingDbContext db, CourseCo
             coursesCreated++;
         }
 
-        // 4. Create approved new Groups
+        // 4. Create approved / auto-resolved new Groups (reuse existing by normalized name + program + level + department)
+        var existingYearGroups = await db.Groups
+            .Where(g => g.AcademicYearId == term.AcademicYearId && !g.IsArchived)
+            .ToListAsync(ct);
+
         foreach (var (key, draft) in built.NewGroups)
         {
             var name = Text.Required(draft.Name, "Group name");
@@ -175,17 +179,31 @@ public sealed class ExcelTimetableImportService(SchedulingDbContext db, CourseCo
                     : "Level must be 1, 2, 3 or 4.");
             }
 
+            var normName = NormalizeGroupKey(name);
+            var existingGroup = existingYearGroups.FirstOrDefault(g =>
+                NormalizeGroupKey(g.Name) == normName
+                && g.ProgramId == draft.ProgramId
+                && g.Level == draft.Level
+                && g.SectionId == draft.SectionId);
+            if (existingGroup is not null)
+            {
+                groupIdMap[key] = existingGroup.Id;
+                continue;
+            }
+
             var group = new StudentGroup
             {
                 AcademicYearId = term.AcademicYearId,
                 Name = name,
                 ProgramId = draft.ProgramId,
                 Level = draft.Level,
+                SectionId = draft.SectionId,
                 StudentCount = draft.StudentCount is > 0 ? draft.StudentCount : null,
                 IsArchived = false,
             };
             db.Groups.Add(group);
             await db.SaveChangesAsync(ct);
+            existingYearGroups.Add(group);
             groupIdMap[key] = group.Id;
             groupsCreated++;
         }
@@ -223,6 +241,36 @@ public sealed class ExcelTimetableImportService(SchedulingDbContext db, CourseCo
                 offeringsCreated++;
             }
 
+            // Attach all selected audiences (program/level/department) to the shared offering without duplicating or removing existing ones
+            if (s.SelectedScopes is { Count: > 0 })
+            {
+                var addedAudience = false;
+                foreach (var sc in s.SelectedScopes)
+                {
+                    var already = offering.Audiences.Any(a =>
+                        a.ProgramId == sc.ProgramId
+                        && a.Level == sc.Level
+                        && a.SectionId == sc.SectionId);
+                    if (!already)
+                    {
+                        var aud = new OfferingAudience
+                        {
+                            OfferingId = offering.Id,
+                            ProgramId = sc.ProgramId,
+                            Level = sc.Level,
+                            SectionId = sc.SectionId,
+                        };
+                        db.OfferingAudiences.Add(aud);
+                        offering.Audiences.Add(aud);
+                        addedAudience = true;
+                    }
+                }
+                if (addedAudience)
+                {
+                    await db.SaveChangesAsync(ct);
+                }
+            }
+
             var session = new Session
             {
                 TermId = termId,
@@ -236,10 +284,11 @@ public sealed class ExcelTimetableImportService(SchedulingDbContext db, CourseCo
                 RoomStatus = RoomAssignment.Confirmed,
             };
 
+            var seenGroups = new HashSet<int>();
             foreach (var gRef in s.Groups)
             {
                 var gId = ResolveGroup(gRef.Key, gRef.ExistingId);
-                if (gId is { } id)
+                if (gId is { } id && seenGroups.Add(id))
                 {
                     session.Groups.Add(new SessionGroup { GroupId = id, Participation = Participation.Whole });
                 }
@@ -308,7 +357,8 @@ public sealed class ExcelTimetableImportService(SchedulingDbContext db, CourseCo
         bool StaffTba,
         bool WholeLevel,
         bool WillImport,
-        string? SkipReason);
+        string? SkipReason,
+        IReadOnlyList<GroupScopeChoice>? SelectedScopes = null);
 
     private sealed record BuiltPlan(
         Term Term,
@@ -349,8 +399,215 @@ public sealed class ExcelTimetableImportService(SchedulingDbContext db, CourseCo
         var courses = await db.Courses.AsNoTracking().ToListAsync(ct);
         var groups = await db.Groups.AsNoTracking()
             .Include(g => g.Program)
+            .Include(g => g.Section)
             .Where(g => g.AcademicYearId == term.AcademicYearId)
             .ToListAsync(ct);
+        var programs = await db.Programs.AsNoTracking()
+            .OrderBy(p => p.Name)
+            .ToListAsync(ct);
+        var programMap = programs.ToDictionary(p => p.Id);
+        var yearSections = await db.Sections.AsNoTracking()
+            .Where(s => s.AcademicYearId == term.AcademicYearId)
+            .OrderBy(s => s.Name)
+            .ToListAsync(ct);
+        var yearSectionMap = yearSections.ToDictionary(s => s.Id);
+        var offeringAudiences = await db.Offerings.AsNoTracking()
+            .Include(o => o.Term).ThenInclude(t => t.AcademicYear)
+            .Include(o => o.Audiences).ThenInclude(a => a.Section)
+            .Where(o => o.Audiences.Any())
+            .ToListAsync(ct);
+
+        var validLevels = term.Type == TermType.Spring
+            ? new[] { SchedulingRules.NewcomersLevel, 1, 2, 3, 4 }
+            : [1, 2, 3, 4];
+
+        string FormatScopeLabel(int programId, int level, int? sectionId)
+        {
+            var progName = programMap.TryGetValue(programId, out var p) ? p.Name : $"Program #{programId}";
+            var lvlLabel = level == SchedulingRules.NewcomersLevel ? "Newcomers" : $"Level {level}";
+            if (sectionId is { } sid && yearSectionMap.TryGetValue(sid, out var sec))
+            {
+                return $"{progName} · {lvlLabel} · {sec.Name}";
+            }
+            return $"{progName} · {lvlLabel}";
+        }
+
+        var allScopeOptions = new List<ExcelGroupScopeOptionDto>();
+        foreach (var p in programs.Where(x => x.IsActive))
+        {
+            foreach (var lvl in validLevels)
+            {
+                var secs = yearSections.Where(s => s.ProgramId == p.Id && s.Level == lvl).ToList();
+                if (secs.Count > 0)
+                {
+                    foreach (var sec in secs)
+                    {
+                        allScopeOptions.Add(new ExcelGroupScopeOptionDto(p.Id, lvl, sec.Id, FormatScopeLabel(p.Id, lvl, sec.Id)));
+                    }
+                }
+                else
+                {
+                    allScopeOptions.Add(new ExcelGroupScopeOptionDto(p.Id, lvl, null, FormatScopeLabel(p.Id, lvl, null)));
+                }
+            }
+        }
+
+        var allHistoricalGroups = await db.Groups.AsNoTracking()
+            .Include(g => g.Section)
+            .Where(g => !g.IsArchived && g.ProgramId != null && g.Level != null)
+            .ToListAsync(ct);
+
+        IReadOnlyList<GroupScopeChoice> ResolveCourseScopes(int courseId)
+        {
+            var forCourse = offeringAudiences.Where(o => o.CourseId == courseId).ToList();
+            if (forCourse.Count == 0) return [];
+
+            var source = forCourse.Where(o => o.TermId == termId).ToList();
+            if (source.Count == 0)
+            {
+                source = forCourse.Where(o => o.Term.AcademicYearId == term.AcademicYearId).ToList();
+            }
+            if (source.Count == 0)
+            {
+                var bestTerm = forCourse
+                    .OrderByDescending(o => o.Term.Type == term.Type)
+                    .ThenByDescending(o => o.Term.AcademicYear.StartYear)
+                    .ThenByDescending(o => o.TermId)
+                    .First();
+                source = [bestTerm];
+            }
+
+            var scopes = new HashSet<GroupScopeChoice>();
+            foreach (var off in source)
+            {
+                var sameYear = off.Term.AcademicYearId == term.AcademicYearId;
+                foreach (var a in off.Audiences)
+                {
+                    var lvl = a.Section?.Level ?? a.Level;
+                    if (lvl is null || !SchedulingRules.IsValidLevel(lvl.Value, term.Type)) continue;
+
+                    if (a.ProgramId is not { } pid || !programMap.ContainsKey(pid))
+                    {
+                        foreach (var p in programs.Where(x => x.IsActive))
+                        {
+                            var secs = yearSections.Where(s => s.ProgramId == p.Id && s.Level == lvl.Value).ToList();
+                            if (secs.Count > 0)
+                            {
+                                foreach (var sec in secs) scopes.Add(new GroupScopeChoice(p.Id, lvl.Value, sec.Id));
+                            }
+                            else
+                            {
+                                scopes.Add(new GroupScopeChoice(p.Id, lvl.Value, null));
+                            }
+                        }
+                        continue;
+                    }
+
+                    var levelSections = yearSections.Where(s => s.ProgramId == pid && s.Level == lvl.Value).ToList();
+                    if (a.SectionId is { } sid)
+                    {
+                        if (sameYear && yearSectionMap.ContainsKey(sid))
+                        {
+                            scopes.Add(new GroupScopeChoice(pid, lvl.Value, sid));
+                        }
+                        else if (a.Section is not null)
+                        {
+                            var secKey = ExcelTimetableMatcher.TrivialKey(a.Section.Name);
+                            var matchedSec = levelSections.FirstOrDefault(s => ExcelTimetableMatcher.TrivialKey(s.Name) == secKey);
+                            if (matchedSec is not null)
+                            {
+                                scopes.Add(new GroupScopeChoice(pid, lvl.Value, matchedSec.Id));
+                            }
+                            else if (levelSections.Count > 0)
+                            {
+                                foreach (var sec in levelSections) scopes.Add(new GroupScopeChoice(pid, lvl.Value, sec.Id));
+                            }
+                            else
+                            {
+                                scopes.Add(new GroupScopeChoice(pid, lvl.Value, null));
+                            }
+                        }
+                    }
+                    else
+                    {
+                        if (levelSections.Count > 0)
+                        {
+                            foreach (var sec in levelSections) scopes.Add(new GroupScopeChoice(pid, lvl.Value, sec.Id));
+                        }
+                        else
+                        {
+                            scopes.Add(new GroupScopeChoice(pid, lvl.Value, null));
+                        }
+                    }
+                }
+            }
+
+            return scopes
+                .OrderBy(sc => FormatScopeLabel(sc.ProgramId, sc.Level, sc.SectionId), StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+
+        bool IsValidScope(GroupScopeChoice picked) =>
+            programMap.ContainsKey(picked.ProgramId)
+            && SchedulingRules.IsValidLevel(picked.Level, term.Type)
+            && (picked.SectionId is null || yearSectionMap.TryGetValue(picked.SectionId.Value, out var pickedSec) && pickedSec.ProgramId == picked.ProgramId && pickedSec.Level == picked.Level);
+
+        string GroupNamingFamily(string normName)
+        {
+            if (normName.Length == 1 && char.IsLetter(normName[0])) return "single-letter";
+            var letters = new string(normName.TakeWhile(char.IsLetter).ToArray());
+            var digits = new string(normName.SkipWhile(char.IsLetter).ToArray());
+            if (letters.Length > 0 && digits.Length > 0 && digits.All(char.IsDigit)) return $"prefix:{letters}";
+            return $"exact:{normName}";
+        }
+
+        // Pre-scan single-scope courses in this workbook so shared-course missing groups (e.g. G1/G2 vs A..N)
+        // attach to the right scope regardless of row order in the Excel grid.
+        var sheetScopeFamilies = new Dictionary<GroupScopeChoice, HashSet<string>>();
+        foreach (var s in parsed.Slots)
+        {
+            if (s.Course.RawGroups.Count == 0) continue;
+            var cm = ExcelTimetableMatcher.MatchCourse(s.Course, courses);
+            if (cm.Status != "exact" || cm.MatchedId is not { } scid) continue;
+            var scList = ResolveCourseScopes(scid);
+            if (scList.Count != 1) continue;
+            if (!sheetScopeFamilies.TryGetValue(scList[0], out var fams))
+            {
+                fams = new HashSet<string>(StringComparer.Ordinal);
+                sheetScopeFamilies[scList[0]] = fams;
+            }
+            foreach (var rg in s.Course.RawGroups)
+            {
+                fams.Add(GroupNamingFamily(NormalizeGroupKey(rg.Trim())));
+            }
+        }
+
+        bool ScopeMatchesGroupFamily(GroupScopeChoice sc, string family, IReadOnlyDictionary<string, NewGroupDraft> stagedNew)
+        {
+            if (sheetScopeFamilies.TryGetValue(sc, out var fams) && fams.Contains(family)) return true;
+
+            // Check current year's existing groups first
+            var currentNames = groups
+                .Where(g => !g.IsArchived && g.ProgramId == sc.ProgramId && g.Level == sc.Level && g.SectionId == sc.SectionId)
+                .Select(g => NormalizeGroupKey(g.Name))
+                .ToList();
+            if (currentNames.Any(n => GroupNamingFamily(n) == family)) return true;
+
+            // Check groups already staged for this scope in the current import
+            if (stagedNew.Values.Any(ng => ng.ProgramId == sc.ProgramId && ng.Level == sc.Level && ng.SectionId == sc.SectionId && GroupNamingFamily(NormalizeGroupKey(ng.Name)) == family))
+            {
+                return true;
+            }
+
+            // Fall back to naming patterns from other years for the same program + level
+            var secName = sc.SectionId is { } sid && yearSectionMap.TryGetValue(sid, out var s) ? ExcelTimetableMatcher.TrivialKey(s.Name) : null;
+            return allHistoricalGroups
+                .Where(g => g.ProgramId == sc.ProgramId && g.Level == sc.Level)
+                .Where(g => secName is null
+                    ? g.SectionId is null
+                    : g.Section is not null && ExcelTimetableMatcher.TrivialKey(g.Section.Name) == secName)
+                .Any(g => GroupNamingFamily(NormalizeGroupKey(g.Name)) == family);
+        }
 
         var entityRes = (resolutions.Entities ?? [])
             .GroupBy(r => $"{r.Kind}:{r.Key}", StringComparer.Ordinal)
@@ -359,18 +616,34 @@ public sealed class ExcelTimetableImportService(SchedulingDbContext db, CourseCo
             .GroupBy(d => $"{d.Kind}:{d.Key}", StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.Last().Choice, StringComparer.Ordinal);
 
-        var entityIssues = new Dictionary<string, (string Kind, string Key, string Raw, List<string> Cells, string Status, IReadOnlyList<ExcelMatchCandidateDto> Candidates, bool Resolved, string? Summary)>(StringComparer.Ordinal);
+        var entityIssues = new Dictionary<string, (string Kind, string Key, string Raw, List<string> Cells, string Status, IReadOnlyList<ExcelMatchCandidateDto> Candidates, bool Resolved, string? Summary, bool RequiresGroupScope, IReadOnlyList<ExcelGroupScopeOptionDto>? ScopeOptions, bool IsSharedDefault, IReadOnlyList<GroupScopeChoice>? SelectedScopes)>(StringComparer.Ordinal);
+        var courseScopeGroupsSeen = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        var plannedGroups = new Dictionary<string, (string Name, int ProgramId, int Level, int? SectionId, HashSet<string> Courses)>(StringComparer.Ordinal);
+        var autoMatched = new Dictionary<string, (string Kind, string Key, string Raw, string MatchedLabel, HashSet<string> Cells)>(StringComparer.Ordinal);
         var newRooms = new Dictionary<string, NewRoomDraft>(StringComparer.Ordinal);
         var newStaff = new Dictionary<string, NewStaffDraft>(StringComparer.Ordinal);
         var newCourses = new Dictionary<string, NewCourseDraft>(StringComparer.Ordinal);
         var newGroups = new Dictionary<string, NewGroupDraft>(StringComparer.Ordinal);
 
-        void TrackIssue(string kind, string key, string raw, string cell, string status, IReadOnlyList<ExcelMatchCandidateDto> candidates, bool resolved, string? summary)
+        void TrackAutoMatch(string kind, string key, string raw, string matchedLabel, string cell)
+        {
+            var id = $"{kind}:{key}";
+            if (!autoMatched.TryGetValue(id, out var existing))
+            {
+                autoMatched[id] = (kind, key, raw, matchedLabel, [cell]);
+            }
+            else
+            {
+                existing.Cells.Add(cell);
+            }
+        }
+
+        void TrackIssue(string kind, string key, string raw, string cell, string status, IReadOnlyList<ExcelMatchCandidateDto> candidates, bool resolved, string? summary, bool requiresGroupScope = false, IReadOnlyList<ExcelGroupScopeOptionDto>? scopeOptions = null, bool isSharedDefault = false, IReadOnlyList<GroupScopeChoice>? selectedScopes = null)
         {
             var id = $"{kind}:{key}";
             if (!entityIssues.TryGetValue(id, out var existing))
             {
-                entityIssues[id] = (kind, key, raw, [cell], status, candidates, resolved, summary);
+                entityIssues[id] = (kind, key, raw, [cell], status, candidates, resolved, summary, requiresGroupScope, scopeOptions, isSharedDefault, selectedScopes);
             }
             else if (!existing.Cells.Contains(cell))
             {
@@ -412,20 +685,20 @@ public sealed class ExcelTimetableImportService(SchedulingDbContext db, CourseCo
                     && a.RawStaffLine.Equals(b.RawStaffLine, StringComparison.OrdinalIgnoreCase))
                 {
                     var key = $"{a.Key}+{b.Key}";
-                    cellDec.TryGetValue($"adjacentMerge:{key}", out var choice);
-                    var resolved = choice is "merge" or "separate";
+                    cellDec.TryGetValue($"adjacentMerge:{key}", out var rawChoice);
+                    var choice = rawChoice is "merge" or "separate" ? rawChoice : "merge";
                     cellDecisions.Add(new ExcelCellDecisionDto(
                         "adjacentMerge",
                         key,
                         $"Merge adjacent identical cells ({a.RoomCode})",
-                        $"{a.Day} P{a.StartPeriod}–P{a.StartPeriod + a.PeriodCount - 1} and P{b.StartPeriod}–P{b.StartPeriod + b.PeriodCount - 1} both contain \"{a.RawCourseLine}\".",
+                        $"{a.Day} P{a.StartPeriod}–P{a.StartPeriod + a.PeriodCount - 1} and P{b.StartPeriod}–P{b.StartPeriod + b.PeriodCount - 1} both contain \"{a.RawCourseLine}\". Auto-merged; change if needed.",
                         [a.CellAddress, b.CellAddress],
                         "merge",
                         [
                             new("merge", $"Merge into 1 session (P{a.StartPeriod}–P{b.StartPeriod + b.PeriodCount - 1})"),
                             new("separate", "Keep as 2 separate sessions"),
                         ],
-                        resolved,
+                        true,
                         choice));
 
                     if (choice == "merge")
@@ -454,23 +727,23 @@ public sealed class ExcelTimetableImportService(SchedulingDbContext db, CourseCo
             var willImport = true;
             string? skipReason = null;
 
-            // Line-count mismatch -> ask skip / continue without staff
+            // Line-count mismatch -> default to importing course with Staff TBA (non-blocking, overridable)
             if (slot.IsLineCountMismatch)
             {
-                cellDec.TryGetValue($"linePair:{slot.Key}", out var pairChoice);
-                var resolved = pairChoice is "skip" or "leaveTba";
+                cellDec.TryGetValue($"linePair:{slot.Key}", out var rawPairChoice);
+                var pairChoice = rawPairChoice is "skip" or "leaveTba" ? rawPairChoice : "leaveTba";
                 cellDecisions.Add(new ExcelCellDecisionDto(
                     "linePair",
                     slot.Key,
                     $"Mismatched course/staff lines at {slot.CellAddress}",
-                    slot.LineMismatchNote ?? "Course and staff line counts differ.",
+                    $"{slot.LineMismatchNote ?? "Course and staff line counts differ."} Auto-set to Staff TBA; change if needed.",
                     [slot.CellAddress],
                     "leaveTba",
                     [
                         new("leaveTba", "Import course with Staff TBA"),
                         new("skip", "Skip this session"),
                     ],
-                    resolved,
+                    true,
                     pairChoice));
                 if (pairChoice == "skip")
                 {
@@ -493,6 +766,7 @@ public sealed class ExcelTimetableImportService(SchedulingDbContext db, CourseCo
                     resolvedRoomId = rid;
                     roomDisplay = roomMap[rid].Code;
                     knownRoomType = roomMap[rid].Type;
+                    TrackAutoMatch("room", roomKey, slot.RoomCode, $"{roomMap[rid].Code} ({roomMap[rid].Type})", cellAddress);
                 }
                 else if (entityRes.TryGetValue($"room:{roomKey}", out var rRes))
                 {
@@ -549,6 +823,7 @@ public sealed class ExcelTimetableImportService(SchedulingDbContext db, CourseCo
                 resolvedCourseId = cid;
                 courseCodeDisplay = courseMap[cid].Code;
                 courseNameDisplay = courseMap[cid].Name;
+                TrackAutoMatch("course", courseKey, slot.RawCourseLine, $"{courseMap[cid].Code} — {courseMap[cid].Name}", cellAddress);
             }
             else if (entityRes.TryGetValue($"course:{courseKey}", out var cRes))
             {
@@ -582,18 +857,26 @@ public sealed class ExcelTimetableImportService(SchedulingDbContext db, CourseCo
                 TrackIssue("course", courseKey, slot.RawCourseLine, cellAddress, cMatch.Status, cMatch.Candidates, false, null);
             }
 
-            // Session type (explicit tag OR user-confirmed suggestion from room type — NEVER applied silently)
+            // Session type (explicit tag OR automatic logical default:
+            // 1 period -> Tutorial/Section; 2+ periods in a Lab room -> Lab; otherwise -> Lecture).
+            // Never blocks Confirm; still listed as resolved so the user can override it if needed.
             SessionType? sessionType = slot.Course.ExplicitType;
             if (sessionType is null && willImport)
             {
-                var suggested = knownRoomType == RoomType.Lab ? SessionType.Lab : SessionType.Lecture;
+                var suggested = periodCount == 1
+                    ? SessionType.Tutorial
+                    : knownRoomType == RoomType.Lab
+                        ? SessionType.Lab
+                        : SessionType.Lecture;
                 cellDec.TryGetValue($"sessionType:{slot.Key}", out var chosenType);
                 var parsedType = Enum.TryParse<SessionType>(chosenType, ignoreCase: true, out var tVal) ? tVal : (SessionType?)null;
+                var effectiveType = parsedType ?? suggested;
+                var periodWord = periodCount == 1 ? "1 period" : $"{periodCount} periods";
                 cellDecisions.Add(new ExcelCellDecisionDto(
                     "sessionType",
                     slot.Key,
                     $"Session type for {courseCodeDisplay} ({slot.Day} P{slot.StartPeriod})",
-                    $"No explicit (LAB)/(Sec.) tag in {cellAddress}. Room: {roomDisplay}.",
+                    $"Auto-selected {effectiveType} ({periodWord}, room: {roomDisplay}). Change if needed.",
                     [cellAddress],
                     suggested.ToString(),
                     [
@@ -601,30 +884,45 @@ public sealed class ExcelTimetableImportService(SchedulingDbContext db, CourseCo
                         new("Tutorial", "Tutorial / Section"),
                         new("Lab", "Lab"),
                     ],
-                    parsedType is not null,
-                    parsedType?.ToString()));
-                sessionType = parsedType;
+                    true,
+                    effectiveType.ToString()));
+                sessionType = effectiveType;
             }
 
-            // Group resolution (or ask wholeLevel when no group is listed)
+            // Group resolution (shared courses with 2+ scopes select ALL scopes by default, never blocking Confirm)
             var groupRefs = new List<EntityRef>();
             var wholeLevel = false;
+            var sessionSelectedScopes = resolvedCourseId is { } cidDefaultScope
+                ? ResolveCourseScopes(cidDefaultScope)
+                : [];
+            var scopeKeyForSession = resolvedCourseId is { } cidKeyCheck ? $"id:{cidKeyCheck}" : $"course:{courseKey}";
+            if (entityRes.TryGetValue($"group:{scopeKeyForSession}", out var sessionScopeOverride) && sessionScopeOverride.Action == "scope")
+            {
+                var overrideList = sessionScopeOverride.GroupScopes is { Count: > 0 }
+                    ? sessionScopeOverride.GroupScopes.Where(IsValidScope).Distinct().ToList()
+                    : sessionScopeOverride.GroupScope is { } one && IsValidScope(one) ? [one] : [];
+                if (overrideList.Count > 0)
+                {
+                    sessionSelectedScopes = overrideList;
+                }
+            }
+
             if (slot.Course.RawGroups.Count == 0 && willImport)
             {
-                cellDec.TryGetValue($"noGroup:{slot.Key}", out var ngChoice);
-                var resolved = ngChoice is "wholeLevel" or "skip";
+                cellDec.TryGetValue($"noGroup:{slot.Key}", out var rawNgChoice);
+                var ngChoice = rawNgChoice is "wholeLevel" or "skip" ? rawNgChoice : "wholeLevel";
                 cellDecisions.Add(new ExcelCellDecisionDto(
                     "noGroup",
                     slot.Key,
                     $"No group listed for {courseCodeDisplay} ({slot.Day} P{slot.StartPeriod})",
-                    $"Cell {cellAddress} does not specify any group.",
+                    $"Cell {cellAddress} does not specify any group. Auto-set to Whole level; change if needed.",
                     [cellAddress],
                     "wholeLevel",
                     [
                         new("wholeLevel", "Whole level (no specific group)"),
                         new("skip", "Skip this session"),
                     ],
-                    resolved,
+                    true,
                     ngChoice));
                 if (ngChoice == "wholeLevel") wholeLevel = true;
                 else if (ngChoice == "skip")
@@ -633,52 +931,186 @@ public sealed class ExcelTimetableImportService(SchedulingDbContext db, CourseCo
                     skipReason = "Skipped (no group specified).";
                 }
             }
-            else
+            else if (willImport)
             {
-                foreach (var rawGroup in slot.Course.RawGroups)
+                // Shared courses (2+ scopes) are normal: select ALL scopes by default, don't count as "left", don't block Confirm.
+                // Groups attach under each selected scope where they belong; missing ones are created ONLY on final Confirm.
+                var scopeKey = scopeKeyForSession;
+                var hasCourseReady = resolvedCourseId is not null || newCourses.ContainsKey(courseKey);
+
+                if (hasCourseReady)
                 {
-                    var gKey = ExcelTimetableMatcher.TrivialKey(rawGroup).Replace("group ", "").Trim();
-                    var gMatch = ExcelTimetableMatcher.MatchGroup(rawGroup, groups);
-                    if (gMatch.Status == "exact" && gMatch.MatchedId is { } gid)
+                    if (!courseScopeGroupsSeen.TryGetValue(scopeKey, out var seenGroupNames))
                     {
-                        var g = groups.First(x => x.Id == gid);
-                        groupRefs.Add(new EntityRef(gKey, gid, g.Name));
+                        seenGroupNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        courseScopeGroupsSeen[scopeKey] = seenGroupNames;
                     }
-                    else if (entityRes.TryGetValue($"group:{gKey}", out var gRes))
+                    foreach (var rg in slot.Course.RawGroups) seenGroupNames.Add(rg.Trim());
+
+                    var defaultScopes = resolvedCourseId is { } cidForScope ? ResolveCourseScopes(cidForScope) : [];
+                    var defaultScopeOptions = defaultScopes
+                        .Select(sc => new ExcelGroupScopeOptionDto(sc.ProgramId, sc.Level, sc.SectionId, FormatScopeLabel(sc.ProgramId, sc.Level, sc.SectionId)))
+                        .ToList();
+
+                    IReadOnlyList<GroupScopeChoice> activeScopes = [];
+                    var skippedScope = false;
+
+                    if (entityRes.TryGetValue($"group:{scopeKey}", out var gsRes))
                     {
-                        if (gRes.Action == "link" && gRes.ExistingId is { } lid)
+                        if (gsRes.Action == "scope")
                         {
-                            var g = groups.FirstOrDefault(x => x.Id == lid);
-                            if (g is not null)
+                            var pickedList = gsRes.GroupScopes is { Count: > 0 }
+                                ? gsRes.GroupScopes.Where(IsValidScope).Distinct().ToList()
+                                : gsRes.GroupScope is { } one && IsValidScope(one) ? [one] : [];
+                            if (pickedList.Count > 0)
                             {
-                                groupRefs.Add(new EntityRef(gKey, lid, g.Name));
-                                TrackIssue("group", gKey, rawGroup, cellAddress, gMatch.Status, gMatch.Candidates, true, $"Linked to {g.Name}");
+                                activeScopes = pickedList;
+                                sessionSelectedScopes = activeScopes;
+                                TrackIssue(
+                                    "group",
+                                    scopeKey,
+                                    $"{courseCodeDisplay} — {courseNameDisplay}",
+                                    cellAddress,
+                                    defaultScopes.Count > 1 ? "shared" : "resolved",
+                                    [],
+                                    true,
+                                    string.Join(", ", activeScopes.Select(s => FormatScopeLabel(s.ProgramId, s.Level, s.SectionId))),
+                                    true,
+                                    defaultScopeOptions.Count > 0 ? defaultScopeOptions : null,
+                                    defaultScopes.Count > 1,
+                                    activeScopes);
                             }
                         }
-                        else if (gRes.Action == "create" && gRes.NewGroup is { } ng && !string.IsNullOrWhiteSpace(ng.Name))
+                        else if (gsRes.Action == "skip")
                         {
-                            newGroups[gKey] = ng;
-                            if (!tempGroupIds.TryGetValue(gKey, out var tid))
-                            {
-                                tid = nextTempId--;
-                                tempGroupIds[gKey] = tid;
-                                virtualGroups[tid] = new GroupFacts(tid, $"{ng.Name} (new)", term.AcademicYearId, ng.StudentCount, false, ng.ProgramId, ng.Level);
-                            }
-                            groupRefs.Add(new EntityRef(gKey, null, $"{ng.Name} (new)"));
-                            TrackIssue("group", gKey, rawGroup, cellAddress, gMatch.Status, gMatch.Candidates, true, $"New group: {ng.Name}");
-                        }
-                        else if (gRes.Action == "skip")
-                        {
-                            TrackIssue("group", gKey, rawGroup, cellAddress, gMatch.Status, gMatch.Candidates, true, "Omitted from session");
-                        }
-                        else
-                        {
-                            TrackIssue("group", gKey, rawGroup, cellAddress, gMatch.Status, gMatch.Candidates, false, null);
+                            skippedScope = true;
+                            TrackIssue(
+                                "group",
+                                scopeKey,
+                                $"{courseCodeDisplay} — {courseNameDisplay}",
+                                cellAddress,
+                                "unknown",
+                                [],
+                                true,
+                                "Groups omitted",
+                                true,
+                                defaultScopeOptions.Count > 0 ? defaultScopeOptions : null,
+                                false,
+                                []);
                         }
                     }
-                    else
+
+                    if (activeScopes.Count == 0 && !skippedScope)
                     {
-                        TrackIssue("group", gKey, rawGroup, cellAddress, gMatch.Status, gMatch.Candidates, false, null);
+                        if (defaultScopes.Count == 1)
+                        {
+                            activeScopes = defaultScopes;
+                            sessionSelectedScopes = activeScopes;
+                        }
+                        else if (defaultScopes.Count > 1)
+                        {
+                            // Shared course: normal! All scopes selected by default, non-blocking, not counted as "left"
+                            activeScopes = defaultScopes;
+                            sessionSelectedScopes = activeScopes;
+                            TrackIssue(
+                                "group",
+                                scopeKey,
+                                $"{courseCodeDisplay} — {courseNameDisplay}",
+                                cellAddress,
+                                "shared",
+                                [],
+                                true,
+                                string.Join(", ", activeScopes.Select(s => FormatScopeLabel(s.ProgramId, s.Level, s.SectionId))),
+                                true,
+                                defaultScopeOptions,
+                                true,
+                                activeScopes);
+                        }
+                    }
+
+                    if (activeScopes.Count > 0)
+                    {
+                        var addedGroupKeys = new HashSet<string>(StringComparer.Ordinal);
+                        foreach (var rawGroup in slot.Course.RawGroups)
+                        {
+                            var cleanName = rawGroup.Trim();
+                            var gNorm = NormalizeGroupKey(cleanName);
+
+                            // 1. Attach any existing groups in the selected scopes that match this group name
+                            var matchedExisting = groups
+                                .Where(g => !g.IsArchived
+                                    && NormalizeGroupKey(g.Name) == gNorm
+                                    && activeScopes.Any(sc => g.ProgramId == sc.ProgramId && g.Level == sc.Level && g.SectionId == sc.SectionId))
+                                .ToList();
+
+                            if (matchedExisting.Count > 0)
+                            {
+                                foreach (var existing in matchedExisting)
+                                {
+                                    var gKey = $"existing:{existing.Id}";
+                                    if (addedGroupKeys.Add(gKey))
+                                    {
+                                        groupRefs.Add(new EntityRef(gKey, existing.Id, existing.Name));
+                                    }
+                                    TrackAutoMatch("group", gKey, cleanName, $"{existing.Name} ({FormatScopeLabel(existing.ProgramId!.Value, existing.Level!.Value, existing.SectionId)})", cellAddress);
+                                }
+                                continue;
+                            }
+
+                            // 2. Group is missing: attach under the selected scope(s) where it belongs (by naming family) or all selected scopes
+                            var targetScopes = activeScopes;
+                            if (activeScopes.Count > 1)
+                            {
+                                var family = GroupNamingFamily(gNorm);
+                                var patternMatched = activeScopes.Where(sc => ScopeMatchesGroupFamily(sc, family, newGroups)).ToList();
+                                if (patternMatched.Count > 0)
+                                {
+                                    targetScopes = patternMatched;
+                                }
+                            }
+
+                            foreach (var scope in targetScopes)
+                            {
+                                var newKey = $"p{scope.ProgramId}_l{scope.Level}_s{scope.SectionId?.ToString() ?? "none"}_{gNorm}";
+                                if (!newGroups.ContainsKey(newKey))
+                                {
+                                    newGroups[newKey] = new NewGroupDraft(cleanName, scope.ProgramId, scope.Level, null, scope.SectionId);
+                                }
+                                if (!tempGroupIds.TryGetValue(newKey, out var tid))
+                                {
+                                    tid = nextTempId--;
+                                    tempGroupIds[newKey] = tid;
+                                    virtualGroups[tid] = new GroupFacts(tid, $"{cleanName} ({FormatScopeLabel(scope.ProgramId, scope.Level, scope.SectionId)})", term.AcademicYearId, null, false, scope.ProgramId, scope.Level);
+                                }
+                                if (!plannedGroups.TryGetValue(newKey, out var pg))
+                                {
+                                    pg = (cleanName, scope.ProgramId, scope.Level, scope.SectionId, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+                                    plannedGroups[newKey] = pg;
+                                }
+                                pg.Courses.Add(courseCodeDisplay);
+                                if (addedGroupKeys.Add(newKey))
+                                {
+                                    groupRefs.Add(new EntityRef(newKey, null, $"{cleanName} (new)"));
+                                }
+                            }
+                        }
+                    }
+                    else if (!skippedScope)
+                    {
+                        // 0 scopes anywhere in DB -> genuinely unknown, ask once per course
+                        TrackIssue(
+                            "group",
+                            scopeKey,
+                            $"{courseCodeDisplay} — {courseNameDisplay}",
+                            cellAddress,
+                            "unknown",
+                            [],
+                            false,
+                            null,
+                            true,
+                            null,
+                            false,
+                            []);
                     }
                 }
             }
@@ -694,6 +1126,7 @@ public sealed class ExcelTimetableImportService(SchedulingDbContext db, CourseCo
                 {
                     var sm = staffList.First(x => x.Id == sid);
                     staffRefs.Add(new EntityRef(stKey, sid, sm.FullName));
+                    TrackAutoMatch("staff", stKey, st.RawToken, $"{sm.FullName} ({(sm.CurrentRole == StaffRole.Doctor ? "Dr" : "TA")})", cellAddress);
                 }
                 else if (entityRes.TryGetValue($"staff:{stKey}", out var sRes))
                 {
@@ -740,7 +1173,8 @@ public sealed class ExcelTimetableImportService(SchedulingDbContext db, CourseCo
                 slot.Key, cellAddress, slot.Day, slot.StartPeriod, periodCount,
                 slot.IsOnline, roomKey, resolvedRoomId, roomDisplay,
                 courseKey, resolvedCourseId, courseCodeDisplay, courseNameDisplay,
-                sessionType, groupRefs, staffRefs, staffTba, wholeLevel, willImport, skipReason));
+                sessionType, groupRefs, staffRefs, staffTba, wholeLevel, willImport, skipReason,
+                sessionSelectedScopes));
         }
 
         // Run ConflictEngine across all proposed sessions
@@ -799,14 +1233,50 @@ public sealed class ExcelTimetableImportService(SchedulingDbContext db, CourseCo
                 ps.CourseCode, ps.CourseName, ps.Type,
                 ps.Groups.Select(g => g.Display).ToList(),
                 ps.Staff.Select(st => st.Display).ToList(),
-                ps.StaffTba, ps.WholeLevel, ps.WillImport, ps.SkipReason, issues));
+                ps.StaffTba, ps.WholeLevel, ps.WillImport, ps.SkipReason, issues,
+                ps.SelectedScopes is { Count: > 0 }
+                    ? ps.SelectedScopes.Select(sc => FormatScopeLabel(sc.ProgramId, sc.Level, sc.SectionId)).ToList()
+                    : null));
+        }
+
+        static int SuggestionRank(string status, IReadOnlyList<ExcelMatchCandidateDto> candidates, IReadOnlyList<ExcelGroupScopeOptionDto>? scopeOptions)
+        {
+            if (candidates.Count == 1 && status != "ambiguous") return 0; // Single clear suggestion first
+            if (candidates.Count > 1 || (scopeOptions is { Count: > 0 })) return 1; // Multiple suggestions next
+            return 2; // Unknown / no suggestion last
         }
 
         var issueDtos = entityIssues.Values
             .OrderBy(i => i.Resolved)
-            .ThenBy(i => i.Kind)
+            .ThenBy(i => i.Kind switch { "staff" => 0, "room" => 1, "course" => 2, _ => 3 })
+            .ThenBy(i => SuggestionRank(i.Status, i.Candidates, i.ScopeOptions))
             .ThenBy(i => i.Raw, StringComparer.OrdinalIgnoreCase)
-            .Select(i => new ExcelEntityIssueDto(i.Kind, i.Key, i.Raw, i.Cells.Count, i.Cells, i.Status, i.Candidates, i.Resolved, i.Summary))
+            .Select(i =>
+            {
+                var raw = i.RequiresGroupScope && courseScopeGroupsSeen.TryGetValue(i.Key, out var gNames) && gNames.Count > 0
+                    ? $"{i.Raw} (groups: {string.Join(", ", gNames.Order(StringComparer.OrdinalIgnoreCase))})"
+                    : i.Raw;
+                return new ExcelEntityIssueDto(
+                    i.Kind, i.Key, raw, i.Cells.Count, i.Cells, i.Status, i.Candidates,
+                    i.Resolved, i.Summary, i.RequiresGroupScope, i.ScopeOptions,
+                    i.IsSharedDefault, i.SelectedScopes);
+            })
+            .ToList();
+
+        var groupsToCreateDtos = plannedGroups
+            .OrderBy(kv => kv.Value.Level)
+            .ThenBy(kv => programMap.TryGetValue(kv.Value.ProgramId, out var p) ? p.Name : "")
+            .ThenBy(kv => kv.Value.SectionId is { } sid && yearSectionMap.TryGetValue(sid, out var s) ? s.Name : "")
+            .ThenBy(kv => kv.Value.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(kv => new ExcelPlannedGroupDto(
+                kv.Key,
+                kv.Value.Name,
+                kv.Value.ProgramId,
+                programMap.TryGetValue(kv.Value.ProgramId, out var p) ? p.Name : $"Program #{kv.Value.ProgramId}",
+                kv.Value.Level,
+                kv.Value.SectionId,
+                kv.Value.SectionId is { } sid && yearSectionMap.TryGetValue(sid, out var s) ? s.Name : null,
+                kv.Value.Courses.Order(StringComparer.OrdinalIgnoreCase).ToList()))
             .ToList();
 
         var orderedDecisions = cellDecisions
@@ -839,6 +1309,12 @@ public sealed class ExcelTimetableImportService(SchedulingDbContext db, CourseCo
             newCourses.Count,
             newGroups.Count);
 
+        var autoMatchedDtos = autoMatched.Values
+            .OrderBy(a => a.Kind switch { "staff" => 0, "room" => 1, "course" => 2, _ => 3 })
+            .ThenBy(a => a.MatchedLabel, StringComparer.OrdinalIgnoreCase)
+            .Select(a => new ExcelAutoMatchedItemDto(a.Kind, a.Key, a.Raw, a.MatchedLabel, a.Cells.Count))
+            .ToList();
+
         var preview = new ExcelImportPreviewDto(
             fileName,
             $"{term.Type} {term.AcademicYear.Label}",
@@ -852,10 +1328,16 @@ public sealed class ExcelTimetableImportService(SchedulingDbContext db, CourseCo
             orderedDecisions,
             parsed.MergeMismatches,
             parsed.ExcludedOrUnreadableCells,
-            previewSessions);
+            previewSessions,
+            autoMatchedDtos,
+            groupsToCreateDtos,
+            allScopeOptions);
 
         return new BuiltPlan(term, preview, planSessions, newRooms, newStaff, newCourses, newGroups);
     }
+
+    private static string NormalizeGroupKey(string rawGroup) =>
+        ExcelTimetableMatcher.TrivialKey(rawGroup).Replace("group ", "").Trim();
 
     private static IReadOnlyList<XlsxSheet> ReadSheetsSafe(Stream stream)
     {

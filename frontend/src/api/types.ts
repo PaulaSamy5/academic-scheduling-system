@@ -939,10 +939,35 @@ export interface NewGroupDraft {
   programId: number | null
   level: number | null
   studentCount?: number | null
+  sectionId?: number | null
+}
+
+export interface GroupScopeChoice {
+  programId: number
+  level: number
+  sectionId: number | null
+}
+
+export interface ExcelGroupScopeOption {
+  programId: number
+  level: number
+  sectionId: number | null
+  label: string
+}
+
+export interface ExcelPlannedGroup {
+  key: string
+  name: string
+  programId: number
+  programName: string
+  level: number
+  sectionId: number | null
+  departmentName: string | null
+  courses: string[]
 }
 
 export type ExcelEntityKind = 'staff' | 'room' | 'course' | 'group'
-export type ExcelEntityAction = 'link' | 'create' | 'tba' | 'skip'
+export type ExcelEntityAction = 'link' | 'create' | 'tba' | 'skip' | 'scope'
 
 export interface ExcelEntityResolution {
   kind: ExcelEntityKind
@@ -953,6 +978,8 @@ export interface ExcelEntityResolution {
   newStaff?: NewStaffDraft | null
   newCourse?: NewCourseDraft | null
   newGroup?: NewGroupDraft | null
+  groupScope?: GroupScopeChoice | null
+  groupScopes?: GroupScopeChoice[] | null
 }
 
 export type ExcelDecisionKind = 'sessionType' | 'noGroup' | 'adjacentMerge' | 'linePair'
@@ -981,10 +1008,14 @@ export interface ExcelEntityIssue {
   rawText: string
   occurrences: number
   cellAddresses: string[]
-  status: 'fuzzy' | 'unknown' | 'ambiguous'
+  status: 'fuzzy' | 'unknown' | 'ambiguous' | 'shared'
   candidates: ExcelMatchCandidate[]
   resolved: boolean
   resolutionSummary: string | null
+  requiresGroupScope?: boolean
+  scopeOptions?: ExcelGroupScopeOption[] | null
+  isSharedDefault?: boolean
+  selectedScopes?: GroupScopeChoice[] | null
 }
 
 export interface ExcelChoiceOption {
@@ -1037,6 +1068,7 @@ export interface ExcelPreviewSession {
   willImport: boolean
   skipReason: string | null
   issues: SchedulingIssue[]
+  audiences?: string[] | null
 }
 
 export interface ExcelPreviewTotals {
@@ -1055,6 +1087,14 @@ export interface ExcelPreviewTotals {
   newGroups: number
 }
 
+export interface ExcelAutoMatchedItem {
+  kind: ExcelEntityKind
+  key: string
+  rawText: string
+  matchedLabel: string
+  occurrences: number
+}
+
 export interface ExcelImportPreview {
   fileName: string
   termLabel: string
@@ -1069,6 +1109,9 @@ export interface ExcelImportPreview {
   mergeMismatches: ExcelMergeMismatch[]
   skippedCells: ExcelSkippedCell[]
   sessions: ExcelPreviewSession[]
+  autoMatched?: ExcelAutoMatchedItem[]
+  groupsToCreate?: ExcelPlannedGroup[]
+  groupScopeOptions?: ExcelGroupScopeOption[]
 }
 
 export interface ExcelImportCommitResult {

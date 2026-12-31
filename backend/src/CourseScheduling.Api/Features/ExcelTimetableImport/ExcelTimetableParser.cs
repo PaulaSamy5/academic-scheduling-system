@@ -53,26 +53,28 @@ public static partial class ExcelTimetableParser
         foreach (var s in sheets)
         {
             var n = s.Name.ToLowerInvariant();
-            if (staff is null && (n.Contains("dr") || n.Contains("ta") || n.Contains("staff") || n.Contains("doctor") || n.Contains("instructor") || n.Contains("دكتور") || n.Contains("معيد")))
+            var isStaff = StaffSheetKeywordRegex().IsMatch(n);
+            var isCourses = CoursesSheetKeywordRegex().IsMatch(n);
+
+            if (staff is null && isStaff && !isCourses)
             {
                 staff = s.Name;
             }
-            else if (courses is null && (n.Contains("lec") || n.Contains("sec") || n.Contains("lab") || n.Contains("course") || n.Contains("schedule") || n.Contains("timetable") || n.Contains("مواد") || n.Contains("جدول")))
+            else if (courses is null && isCourses && !isStaff)
+            {
+                courses = s.Name;
+            }
+            else if (staff is null && isStaff)
+            {
+                staff = s.Name;
+            }
+            else if (courses is null && isCourses)
             {
                 courses = s.Name;
             }
         }
 
-        if (courses is null && sheets.Count >= 1)
-        {
-            courses = sheets.FirstOrDefault(s => s.Name != staff)?.Name ?? sheets[0].Name;
-        }
-
-        if (staff is null && sheets.Count >= 2)
-        {
-            staff = sheets.FirstOrDefault(s => s.Name != courses)?.Name;
-        }
-
+        // Only preselect when sheet names make the roles clear; never guess Sheet1/Sheet2 blindly.
         return (courses, staff);
     }
 
@@ -495,4 +497,10 @@ public static partial class ExcelTimetableParser
 
     [GeneratedRegex(@"^(?:t\.?\s*a\.?|eng)\.?\s+", RegexOptions.IgnoreCase)]
     private static partial Regex TaPrefixRegex();
+
+    [GeneratedRegex(@"(?:^|[^a-z])(?:dr|drs|ta|tas|staff|doctor|doctors|instructor|instructors)(?:[^a-z]|$)|دكتور|دكاتره|معيد|معيدين", RegexOptions.IgnoreCase)]
+    private static partial Regex StaffSheetKeywordRegex();
+
+    [GeneratedRegex(@"(?:^|[^a-z])(?:lec|lecs|lecture|lectures|sec|secs|section|sections|lab|labs|course|courses|schedule|timetable|subject|subjects)(?:[^a-z]|$)|مواد|جدول|محاضرات", RegexOptions.IgnoreCase)]
+    private static partial Regex CoursesSheetKeywordRegex();
 }

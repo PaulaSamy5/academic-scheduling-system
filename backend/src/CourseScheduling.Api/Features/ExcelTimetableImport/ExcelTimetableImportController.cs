@@ -7,7 +7,7 @@ namespace CourseScheduling.Api.Features.ExcelTimetableImport;
 
 [ApiController]
 [Route("api/terms/{termId:int}/excel-timetable-import")]
-public sealed class ExcelTimetableImportController(ExcelTimetableImportService service) : ControllerBase
+public sealed class ExcelTimetableImportController(ExcelTimetableImportService service, IConfiguration configuration) : ControllerBase
 {
     private const long MaxFileBytes = 15 * 1024 * 1024;
 
@@ -16,10 +16,21 @@ public sealed class ExcelTimetableImportController(ExcelTimetableImportService s
         Converters = { new JsonStringEnumConverter() },
     };
 
+    private ActionResult? DisabledIfOff() =>
+        configuration.GetValue<bool>("Features:ExcelTimetableImport")
+            ? null
+            : StatusCode(StatusCodes.Status503ServiceUnavailable, new ProblemDetails
+            {
+                Status = StatusCodes.Status503ServiceUnavailable,
+                Title = "Coming soon",
+                Detail = "Excel timetable import is currently disabled.",
+            });
+
     [HttpPost("inspect")]
     [RequestSizeLimit(MaxFileBytes)]
-    public async Task<ExcelInspectResultDto> Inspect(int termId, IFormFile? file, CancellationToken ct)
+    public async Task<ActionResult<ExcelInspectResultDto>> Inspect(int termId, IFormFile? file, CancellationToken ct)
     {
+        if (DisabledIfOff() is { } disabled) return disabled;
         ValidateFile(file);
         await using var stream = file!.OpenReadStream();
         return await service.InspectAsync(termId, stream, file.FileName, ct);
@@ -27,7 +38,7 @@ public sealed class ExcelTimetableImportController(ExcelTimetableImportService s
 
     [HttpPost("preview")]
     [RequestSizeLimit(MaxFileBytes)]
-    public async Task<ExcelImportPreviewDto> Preview(
+    public async Task<ActionResult<ExcelImportPreviewDto>> Preview(
         int termId,
         IFormFile? file,
         [FromForm] string? coursesSheet,
@@ -35,6 +46,7 @@ public sealed class ExcelTimetableImportController(ExcelTimetableImportService s
         [FromForm] string? resolutions,
         CancellationToken ct)
     {
+        if (DisabledIfOff() is { } disabled) return disabled;
         ValidateFile(file);
         if (string.IsNullOrWhiteSpace(coursesSheet) || string.IsNullOrWhiteSpace(staffSheet))
         {
@@ -47,7 +59,7 @@ public sealed class ExcelTimetableImportController(ExcelTimetableImportService s
 
     [HttpPost("commit")]
     [RequestSizeLimit(MaxFileBytes)]
-    public async Task<ExcelImportCommitResultDto> Commit(
+    public async Task<ActionResult<ExcelImportCommitResultDto>> Commit(
         int termId,
         IFormFile? file,
         [FromForm] string? coursesSheet,
@@ -55,6 +67,7 @@ public sealed class ExcelTimetableImportController(ExcelTimetableImportService s
         [FromForm] string? resolutions,
         CancellationToken ct)
     {
+        if (DisabledIfOff() is { } disabled) return disabled;
         ValidateFile(file);
         if (string.IsNullOrWhiteSpace(coursesSheet) || string.IsNullOrWhiteSpace(staffSheet))
         {

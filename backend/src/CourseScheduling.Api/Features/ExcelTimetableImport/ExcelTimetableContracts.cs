@@ -18,19 +18,35 @@ public sealed record ExcelInspectResultDto(
 public sealed record NewRoomDraft(string Code, RoomType Type);
 public sealed record NewStaffDraft(string FullName, StaffRole Role, string? Email = null, EmploymentType EmploymentType = EmploymentType.FullTime);
 public sealed record NewCourseDraft(string Code, string Name, int LecturePeriods = 2, IReadOnlyList<SessionType>? Components = null);
-public sealed record NewGroupDraft(string Name, int? ProgramId, int? Level, int? StudentCount = null);
+public sealed record NewGroupDraft(string Name, int? ProgramId, int? Level, int? StudentCount = null, int? SectionId = null);
+
+public sealed record GroupScopeChoice(int ProgramId, int Level, int? SectionId = null);
+
+public sealed record ExcelGroupScopeOptionDto(int ProgramId, int Level, int? SectionId, string Label);
+
+public sealed record ExcelPlannedGroupDto(
+    string Key,
+    string Name,
+    int ProgramId,
+    string ProgramName,
+    int Level,
+    int? SectionId,
+    string? DepartmentName,
+    IReadOnlyList<string> Courses);
 
 public sealed record ExcelEntityResolution(
     /// <summary>staff | room | course | group</summary>
     string Kind,
     string Key,
-    /// <summary>link | create | tba | skip</summary>
+    /// <summary>link | create | tba | skip | scope</summary>
     string Action,
     int? ExistingId = null,
     NewRoomDraft? NewRoom = null,
     NewStaffDraft? NewStaff = null,
     NewCourseDraft? NewCourse = null,
-    NewGroupDraft? NewGroup = null);
+    NewGroupDraft? NewGroup = null,
+    GroupScopeChoice? GroupScope = null,
+    IReadOnlyList<GroupScopeChoice>? GroupScopes = null);
 
 public sealed record ExcelCellDecision(
     /// <summary>sessionType | noGroup | adjacentMerge | linePair</summary>
@@ -51,11 +67,15 @@ public sealed record ExcelEntityIssueDto(
     string RawText,
     int Occurrences,
     IReadOnlyList<string> CellAddresses,
-    /// <summary>fuzzy | unknown | ambiguous</summary>
+    /// <summary>fuzzy | unknown | ambiguous | shared</summary>
     string Status,
     IReadOnlyList<ExcelMatchCandidateDto> Candidates,
     bool Resolved,
-    string? ResolutionSummary);
+    string? ResolutionSummary,
+    bool RequiresGroupScope = false,
+    IReadOnlyList<ExcelGroupScopeOptionDto>? ScopeOptions = null,
+    bool IsSharedDefault = false,
+    IReadOnlyList<GroupScopeChoice>? SelectedScopes = null);
 
 public sealed record ExcelCellDecisionDto(
     string Kind,
@@ -100,7 +120,8 @@ public sealed record ExcelPreviewSessionDto(
     bool WholeLevel,
     bool WillImport,
     string? SkipReason,
-    IReadOnlyList<SchedulingIssue> Issues);
+    IReadOnlyList<SchedulingIssue> Issues,
+    IReadOnlyList<string>? Audiences = null);
 
 public sealed record ExcelPreviewTotalsDto(
     int CellsRead,
@@ -117,6 +138,13 @@ public sealed record ExcelPreviewTotalsDto(
     int NewCourses,
     int NewGroups);
 
+public sealed record ExcelAutoMatchedItemDto(
+    string Kind,
+    string Key,
+    string RawText,
+    string MatchedLabel,
+    int Occurrences);
+
 public sealed record ExcelImportPreviewDto(
     string FileName,
     string TermLabel,
@@ -130,7 +158,10 @@ public sealed record ExcelImportPreviewDto(
     IReadOnlyList<ExcelCellDecisionDto> CellDecisions,
     IReadOnlyList<ExcelMergeMismatchDto> MergeMismatches,
     IReadOnlyList<ExcelSkippedCellDto> SkippedCells,
-    IReadOnlyList<ExcelPreviewSessionDto> Sessions);
+    IReadOnlyList<ExcelPreviewSessionDto> Sessions,
+    IReadOnlyList<ExcelAutoMatchedItemDto>? AutoMatched = null,
+    IReadOnlyList<ExcelPlannedGroupDto>? GroupsToCreate = null,
+    IReadOnlyList<ExcelGroupScopeOptionDto>? GroupScopeOptions = null);
 
 public sealed record ExcelImportCommitResultDto(
     int RoomsCreated,
